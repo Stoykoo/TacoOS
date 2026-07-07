@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, ChefHat, CreditCard, LogIn, Plus, RefreshCw, Save, Send, Utensils } from "lucide-react";
+import { Banknote, ChefHat, CreditCard, LogIn, Plus, RefreshCw, Save, Send, Store, Utensils, Wifi } from "lucide-react";
 import { FormEvent, useEffect, useMemo } from "react";
 import { create } from "zustand";
 
@@ -66,10 +66,48 @@ function TacoOS() {
 
 function Fullscreen({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <main className="grid min-h-screen place-items-center p-4">
-      <section className="panel w-full max-w-sm p-5">
-        <h1 className="text-2xl font-black">{title}</h1>
-        <p className="mt-2 text-sm text-[var(--muted)]">{subtitle}</p>
+    <main className="auth-shell">
+      <section className="panel w-full max-w-sm p-6 shadow-[var(--shadow)]">
+        <div className="brand-lockup">
+          <div className="brand-icon">T</div>
+          <div>
+            <h1 className="text-2xl font-black">{title}</h1>
+            <p className="text-sm text-[var(--muted)]">{subtitle}</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function AuthFrame({ mode, children }: { mode: "setup" | "login"; children: React.ReactNode }) {
+  return (
+    <main className="auth-shell">
+      <section className="auth-card">
+        <aside className="brand-pane">
+          <div className="grid gap-6">
+            <div className="brand-mark">
+              <span className="grid h-10 w-10 place-items-center rounded-lg bg-black/25 text-[var(--maiz)]">T</span>
+              <span>TacoOS</span>
+            </div>
+            <span className="brand-chip">{mode === "setup" ? "Primer arranque" : "Acceso local"}</span>
+          </div>
+          <div className="brand-stat-grid">
+            <div className="brand-stat">
+              <span>Edge Server</span>
+              <strong>Local</strong>
+            </div>
+            <div className="brand-stat">
+              <span>Datos</span>
+              <strong>PostgreSQL</strong>
+            </div>
+            <div className="brand-stat">
+              <span>Operacion</span>
+              <strong>POS</strong>
+            </div>
+          </div>
+        </aside>
+        {children}
       </section>
     </main>
   );
@@ -93,18 +131,40 @@ function Bootstrap() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center p-4">
-      <form onSubmit={submit} className="panel grid w-full max-w-md gap-3 p-5">
-        <h1 className="text-2xl font-black">TacoOS</h1>
-        <input className="field" name="organizationName" placeholder="Organizacion" required />
-        <input className="field" name="branchName" placeholder="Sucursal" required />
-        <input className="field" name="fullName" placeholder="Owner" required />
-        <input className="field" name="email" placeholder="Email" type="email" required />
-        <input className="field" name="password" placeholder="Password" type="password" minLength={10} required />
-        <button className="btn btn-primary" disabled={mutation.isPending}><Save size={18} /> Crear</button>
+    <AuthFrame mode="setup">
+      <form onSubmit={submit} className="auth-form">
+        <div>
+          <p className="eyebrow">Configuracion inicial</p>
+          <h1 className="mt-1 text-3xl font-black">Crear operacion</h1>
+        </div>
+        <div className="form-grid">
+          <div className="field-group">
+            <label>Organizacion</label>
+            <input className="field" name="organizationName" placeholder="Taqueria El Norte" required />
+          </div>
+          <div className="field-group">
+            <label>Sucursal</label>
+            <input className="field" name="branchName" placeholder="Centro" required />
+          </div>
+          <div className="field-group">
+            <label>Owner</label>
+            <input className="field" name="fullName" placeholder="Nombre completo" required />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="field-group">
+              <label>Email</label>
+              <input className="field" name="email" placeholder="owner@tacoos.local" type="email" required />
+            </div>
+            <div className="field-group">
+              <label>Password</label>
+              <input className="field" name="password" placeholder="Minimo 10 caracteres" type="password" minLength={10} required />
+            </div>
+          </div>
+        </div>
+        <button className="btn btn-primary w-full" disabled={mutation.isPending}><Save size={18} /> Crear</button>
         {mutation.error ? <p className="text-sm text-[var(--accent-2)]">{mutation.error.message}</p> : null}
       </form>
-    </main>
+    </AuthFrame>
   );
 }
 
@@ -125,15 +185,26 @@ function Login() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center p-4">
-      <form onSubmit={submit} className="panel grid w-full max-w-sm gap-3 p-5">
-        <h1 className="text-2xl font-black">TacoOS</h1>
-        <input className="field" name="email" placeholder="Email" type="email" required />
-        <input className="field" name="password" placeholder="Password" type="password" required />
-        <button className="btn btn-primary" disabled={mutation.isPending}><LogIn size={18} /> Entrar</button>
+    <AuthFrame mode="login">
+      <form onSubmit={submit} className="auth-form">
+        <div>
+          <p className="eyebrow">Sesion</p>
+          <h1 className="mt-1 text-3xl font-black">Entrar a TacoOS</h1>
+        </div>
+        <div className="form-grid">
+          <div className="field-group">
+            <label>Email</label>
+            <input className="field" name="email" placeholder="owner@tacoos.local" type="email" required />
+          </div>
+          <div className="field-group">
+            <label>Password</label>
+            <input className="field" name="password" placeholder="Password" type="password" required />
+          </div>
+        </div>
+        <button className="btn btn-primary w-full" disabled={mutation.isPending}><LogIn size={18} /> Entrar</button>
         {mutation.error ? <p className="text-sm text-[var(--accent-2)]">{mutation.error.message}</p> : null}
       </form>
-    </main>
+    </AuthFrame>
   );
 }
 
@@ -158,15 +229,24 @@ function POS() {
   const activeOrders = (orders.data ?? []).filter((order) => order.status !== "paid" && order.status !== "cancelled");
 
   return (
-    <main className="min-h-screen">
-      <header className="sticky top-0 z-10 border-b border-[var(--line)] bg-[var(--panel)] px-4 py-3">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-          <h1 className="text-xl font-black">TacoOS</h1>
-          <button className="btn" onClick={() => qc.invalidateQueries()}><RefreshCw size={18} /> Actualizar</button>
+    <main className="app-shell">
+      <header className="app-header">
+        <div className="app-bar">
+          <div className="brand-lockup">
+            <div className="brand-icon">T</div>
+            <div>
+              <h1 className="text-xl font-black leading-none">TacoOS</h1>
+              <p className="mt-1 text-xs font-bold uppercase text-[var(--muted)]">Local Edge POS</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="status-pill"><Wifi size={14} /> Local</span>
+            <button className="btn" onClick={() => qc.invalidateQueries()}><RefreshCw size={18} /> Actualizar</button>
+          </div>
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-7xl gap-4 p-4">
+      <div className="content-shell">
         <section className="grid gap-3 sm:grid-cols-4">
           <Metric label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} />
           <Metric label="Pedidos" value={dashboard.data?.active_orders ?? 0} />
@@ -192,9 +272,9 @@ function POS() {
 
 function Metric({ label, value }: { label: string; value: unknown }) {
   return (
-    <div className="panel p-4">
-      <p className="text-xs font-bold uppercase text-[var(--muted)]">{label}</p>
-      <p className="mt-1 text-2xl font-black">{String(value)}</p>
+    <div className="metric-card">
+      <p className="metric-label">{label}</p>
+      <p className="metric-value">{String(value)}</p>
     </div>
   );
 }
@@ -206,8 +286,11 @@ function Tables({ tables, headers }: { tables: any[]; headers: { token: string; 
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tables"] })
   });
   return (
-    <section className="panel p-4">
-      <h2 className="flex items-center gap-2 font-black"><Utensils size={18} /> Mesas</h2>
+    <section className="panel module">
+      <div className="section-title">
+        <h2><Utensils size={18} /> Mesas</h2>
+        <span className="section-count">{tables.length}</span>
+      </div>
       <form className="mt-3 grid grid-cols-[1fr_80px_44px] gap-2" onSubmit={(event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -219,11 +302,14 @@ function Tables({ tables, headers }: { tables: any[]; headers: { token: string; 
         <button className="btn btn-primary" title="Crear mesa"><Plus size={18} /></button>
       </form>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {tables.map((table) => <div className="rounded-md border border-[var(--line)] p-3" key={table.id}>
-          <p className="font-bold">{table.name}</p>
-          <p className="text-sm text-[var(--muted)]">{table.status} · {table.seats}</p>
+        {tables.map((table) => <div className="table-tile p-3" key={table.id}>
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-black">{table.name}</p>
+            <span className={table.status === "occupied" ? "status-pill danger" : table.status === "reserved" ? "status-pill warn" : "status-pill"}>{table.status}</span>
+          </div>
+          <p className="mt-3 text-sm text-[var(--muted)]">{table.seats} lugares</p>
         </div>)}
-        {tables.length === 0 ? <p className="text-sm text-[var(--muted)]">Sin mesas</p> : null}
+        {tables.length === 0 ? <p className="empty-state col-span-2">Sin mesas</p> : null}
       </div>
     </section>
   );
@@ -236,8 +322,11 @@ function Products({ products, headers }: { products: any[]; headers: { token: st
     onSuccess: () => qc.invalidateQueries({ queryKey: ["products"] })
   });
   return (
-    <section className="panel p-4">
-      <h2 className="flex items-center gap-2 font-black"><ChefHat size={18} /> Productos</h2>
+    <section className="panel module">
+      <div className="section-title">
+        <h2><ChefHat size={18} /> Productos</h2>
+        <span className="section-count">{products.length}</span>
+      </div>
       <form className="mt-3 grid grid-cols-[1fr_96px_44px] gap-2" onSubmit={(event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -249,11 +338,11 @@ function Products({ products, headers }: { products: any[]; headers: { token: st
         <button className="btn btn-primary" title="Crear producto"><Plus size={18} /></button>
       </form>
       <div className="mt-3 grid gap-2">
-        {products.map((product) => <div className="flex justify-between rounded-md border border-[var(--line)] p-3" key={product.id}>
+        {products.map((product) => <div className="list-row flex justify-between p-3" key={product.id}>
           <span className="font-bold">{product.name}</span>
-          <span>${product.price}</span>
+          <span className="font-black">${product.price}</span>
         </div>)}
-        {products.length === 0 ? <p className="text-sm text-[var(--muted)]">Sin productos</p> : null}
+        {products.length === 0 ? <p className="empty-state">Sin productos</p> : null}
       </div>
     </section>
   );
@@ -270,8 +359,11 @@ function Orders({ orders, products, tables, headers }: { orders: any[]; products
     onSuccess: () => qc.invalidateQueries()
   });
   return (
-    <section className="panel p-4">
-      <h2 className="flex items-center gap-2 font-black"><Send size={18} /> Pedidos</h2>
+    <section className="panel module">
+      <div className="section-title">
+        <h2><Send size={18} /> Pedidos</h2>
+        <span className="section-count">{orders.length}</span>
+      </div>
       <form className="mt-3 grid gap-2 sm:grid-cols-[120px_1fr_82px_44px]" onSubmit={(event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -301,11 +393,11 @@ function Orders({ orders, products, tables, headers }: { orders: any[]; products
         </select>
       </form>
       <div className="mt-4 grid gap-3">
-        {orders.map((order) => <article className="rounded-md border border-[var(--line)] p-3" key={order.id}>
+        {orders.map((order) => <article className="order-card p-3" key={order.id}>
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="font-black">${order.total}</p>
-              <p className="text-sm text-[var(--muted)]">{order.type} · {order.status}</p>
+              <p className="text-xl font-black">${order.total}</p>
+              <p className="mt-1 text-sm text-[var(--muted)]">{order.type}</p>
             </div>
             <select className="field" value={order.status} onChange={(event) => status.mutate({ id: order.id, next: event.target.value })}>
               <option value="sent_to_kitchen">En cocina</option>
@@ -315,11 +407,11 @@ function Orders({ orders, products, tables, headers }: { orders: any[]; products
               <option value="cancelled">Cancelado</option>
             </select>
           </div>
-          <ul className="mt-2 text-sm">
+          <ul className="mt-3 grid gap-1 text-sm">
             {order.items?.map((item: any) => <li key={item.id}>{item.quantity} x {item.productName}</li>)}
           </ul>
         </article>)}
-        {orders.length === 0 ? <p className="text-sm text-[var(--muted)]">Sin pedidos activos</p> : null}
+        {orders.length === 0 ? <p className="empty-state">Sin pedidos activos</p> : null}
       </div>
     </section>
   );
@@ -332,8 +424,11 @@ function Payments({ orders, headers }: { orders: any[]; headers: { token: string
     onSuccess: () => qc.invalidateQueries()
   });
   return (
-    <section className="panel p-4">
-      <h2 className="flex items-center gap-2 font-black"><CreditCard size={18} /> Pagos</h2>
+    <section className="panel module">
+      <div className="section-title">
+        <h2><CreditCard size={18} /> Pagos</h2>
+        <span className="section-count">{orders.length}</span>
+      </div>
       <form className="mt-3 grid gap-2" onSubmit={(event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -367,8 +462,11 @@ function Inventory({ rows, headers }: { rows: any[]; headers: { token: string; o
     onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory"] })
   });
   return (
-    <section className="panel p-4">
-      <h2 className="font-black">Inventario</h2>
+    <section className="panel module">
+      <div className="section-title">
+        <h2><Store size={18} /> Inventario</h2>
+        <span className="section-count">{rows.length}</span>
+      </div>
       <form className="mt-3 grid grid-cols-[1fr_72px_44px] gap-2" onSubmit={(event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -380,11 +478,11 @@ function Inventory({ rows, headers }: { rows: any[]; headers: { token: string; o
         <button className="btn btn-primary" title="Crear insumo"><Plus size={18} /></button>
       </form>
       <div className="mt-3 grid gap-2">
-        {rows.map((row) => <div className="flex justify-between rounded-md border border-[var(--line)] p-3" key={row.inventory_item_id}>
+        {rows.map((row) => <div className="list-row flex justify-between p-3" key={row.inventory_item_id}>
           <span className="font-bold">{row.name}</span>
-          <span>{row.quantity} {row.unit}</span>
+          <span className="font-black">{row.quantity} {row.unit}</span>
         </div>)}
-        {rows.length === 0 ? <p className="text-sm text-[var(--muted)]">Sin inventario</p> : null}
+        {rows.length === 0 ? <p className="empty-state">Sin inventario</p> : null}
       </div>
     </section>
   );
