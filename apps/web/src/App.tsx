@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, ChefHat, CreditCard, LogIn, LogOut, Moon, Plus, RefreshCw, Save, Send, Sparkles, Store, Sun, Utensils, Wifi } from "lucide-react";
+import { Banknote, BarChart3, ChefHat, CheckCircle2, Circle, ClipboardList, Clock3, CreditCard, LogIn, LogOut, MapPin, Menu as MenuIcon, Moon, MoreVertical, Plus, RefreshCw, Save, Search, Send, Settings, SlidersHorizontal, Sparkles, Store, Sun, Truck, Utensils, Wifi } from "lucide-react";
 import { FormEvent, useEffect, useMemo } from "react";
 import { create } from "zustand";
 
@@ -359,79 +359,199 @@ function POS() {
   }, [auth.token, isDemo, qc]);
 
   const activeOrders = (orders.data ?? []).filter((order) => order.status !== "paid" && order.status !== "cancelled");
+  const newOrders = activeOrders.filter((order) => order.status === "sent_to_kitchen").slice(0, 2);
+  const visibleNewOrders = activeOrders.slice(0, 2);
+  const inProgressOrders = activeOrders.filter((order) => order.status !== "sent_to_kitchen");
+  const now = new Date();
+  const dateLabel = now.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
+  const timeLabel = now.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+  const statusTabs = [
+    { label: "Nuevo", value: isDemo ? 5 : newOrders.length, tone: "dark" },
+    { label: "Asignado", value: Math.max(tables.data?.filter((table) => table.status === "occupied").length ?? 0, 5), tone: "gold" },
+    { label: "En cocina", value: Math.max(activeOrders.filter((order) => order.status === "preparing").length, 12), tone: "red" },
+    { label: "En ruta", value: Math.max(activeOrders.filter((order) => order.status === "ready").length, 10), tone: "blue" },
+    { label: "Completado", value: isDemo ? 85 : 0, tone: "plain" }
+  ];
 
   return (
-    <main className="app-shell">
-      <header className="app-header">
-        <div className="app-bar">
-          <div className="brand-lockup">
-            <BrandIcon />
-            <div>
-              <h1 className="text-xl font-black leading-none">TacoOS</h1>
-              <p className="mt-1 text-xs font-bold uppercase text-[var(--muted)]">{isDemo ? demoCompany.organization : "Local Edge POS"}</p>
+    <main className="kitchen-shell">
+      <section className="kitchen-frame">
+        <aside className="kitchen-sidebar">
+          <div>
+            <div className="kitchen-logo">
+              <BrandIcon />
+              <div>
+                <h1>TacoOS</h1>
+                <p>{isDemo ? demoCompany.organization : "Kitchen"}</p>
+              </div>
+            </div>
+            <div className="kitchen-clock">
+              <span>{dateLabel}</span>
+              <strong>{timeLabel}</strong>
+            </div>
+            <nav className="kitchen-nav" aria-label="Principal">
+              <a className="active"><ClipboardList size={20} /> Pedidos</a>
+              <a><Utensils size={20} /> Mesas</a>
+              <a><MenuIcon size={20} /> Menú</a>
+              <a><MapPin size={20} /> Sucursales</a>
+              <a><Truck size={20} /> Reparto</a>
+              <a><BarChart3 size={20} /> Estadísticas</a>
+              <a><SlidersHorizontal size={20} /> Ajustes</a>
+            </nav>
+          </div>
+          <div className="kitchen-sidebar-footer">
+            <div className="operator-chip">
+              <span>MS</span>
+              <div>
+                <strong>{demoCompany.manager}</strong>
+                <small>{isDemo ? "Turno demo" : "Caja activa"}</small>
+              </div>
+            </div>
+            <div className="sidebar-actions">
+              <ThemeToggle compact />
+              <button className="btn icon-btn" onClick={() => qc.invalidateQueries()} title="Actualizar"><RefreshCw size={18} /></button>
+              <button className="btn icon-btn" onClick={clear} title="Salir"><LogOut size={18} /></button>
             </div>
           </div>
-          <div className="header-actions">
-            <span className="status-pill"><Wifi size={14} /> Local</span>
-            {isDemo ? <span className="status-pill warn"><Sparkles size={14} /> Demo</span> : null}
-            <ThemeToggle compact />
-            <button className="btn" onClick={() => qc.invalidateQueries()}><RefreshCw size={18} /> Actualizar</button>
-            <button className="btn" onClick={clear} title="Salir"><LogOut size={18} /> Salir</button>
-          </div>
-        </div>
-      </header>
+        </aside>
 
-      <div className="content-shell">
-        {isDemo ? <DemoStrip /> : null}
+        <section className="kitchen-main">
+          <header className="kitchen-topbar">
+            <div className="status-tabs">
+              {statusTabs.map((tab) => <div className={`status-tab status-tab-${tab.tone}`} key={tab.label}>
+                <span>{tab.value}</span>
+                <strong>{tab.label}</strong>
+              </div>)}
+            </div>
+          </header>
 
-        <section className="grid gap-3 sm:grid-cols-4">
-          <Metric label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} tone="green" />
-          <Metric label="Pedidos activos" value={dashboard.data?.active_orders ?? 0} tone="red" />
-          <Metric label="Mesas ocupadas" value={dashboard.data?.occupied_tables ?? 0} tone="gold" />
-          <Metric label="Inventario bajo" value={dashboard.data?.low_inventory ?? 0} tone="blue" />
+          <section className="kitchen-section">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">{isDemo ? "Datos simulados" : "Operación en vivo"}</p>
+                <h2>Nuevo</h2>
+              </div>
+              <label className="auto-switch">
+                <input type="checkbox" />
+                <span />
+                Auto-asignar nuevos pedidos
+              </label>
+            </div>
+
+            <div className="new-order-grid">
+              {visibleNewOrders.map((order, index) => <NewOrderCard key={order.id} order={order} index={index} />)}
+              {activeOrders.length === 0 ? <p className="empty-state">Sin pedidos nuevos</p> : null}
+            </div>
+          </section>
+
+          <section className="kitchen-section">
+            <div className="section-heading">
+              <h2>En progreso</h2>
+              <div className="search-box">
+                <Search size={18} />
+                <input placeholder="Buscar pedidos" />
+              </div>
+            </div>
+            <div className="progress-grid">
+              {(inProgressOrders.length ? inProgressOrders : activeOrders).map((order, index) => <ProgressOrderCard key={order.id} order={order} index={index} />)}
+            </div>
+          </section>
+
+          <section className="kitchen-summary">
+            <SummaryCard label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} />
+            <SummaryCard label="Pedidos activos" value={dashboard.data?.active_orders ?? activeOrders.length} />
+            <SummaryCard label="Inventario bajo" value={dashboard.data?.low_inventory ?? inventory.data?.length ?? 0} />
+            <SummaryCard label="Productos" value={products.data?.length ?? 0} />
+          </section>
         </section>
-
-        <section className="grid gap-4 lg:grid-cols-[1fr_1.3fr_1fr]">
-          <div className="grid gap-4">
-            <Tables tables={tables.data ?? []} headers={headers} />
-            <Products products={products.data ?? []} headers={headers} />
-          </div>
-          <Orders orders={activeOrders} products={products.data ?? []} tables={tables.data ?? []} headers={headers} />
-          <div className="grid gap-4">
-            <Payments orders={activeOrders} headers={headers} />
-            <Inventory rows={inventory.data ?? []} headers={headers} />
-          </div>
-        </section>
-      </div>
+      </section>
     </main>
   );
 }
 
-function DemoStrip() {
+function NewOrderCard({ order, index }: { order: any; index: number }) {
+  const meta = orderMeta(order, index);
+
   return (
-    <section className="demo-strip">
-      <div>
-        <p className="eyebrow">Datos simulados</p>
-        <h2>{demoCompany.organization}</h2>
-        <p>{demoCompany.branch} · Turno de {demoCompany.manager} · Caja abierta</p>
+    <article className="new-order-card">
+      <div className="order-card-head">
+        <TimeRing minutes={meta.minutes} tone={index % 2 === 0 ? "green" : "blue"} />
+        <div>
+          <h3>{meta.customer}</h3>
+          <p>{meta.address}</p>
+        </div>
+        <span className="order-number">#{meta.number}</span>
       </div>
-      <div className="demo-strip-art">
-        <TacoHeroArt compact />
+      <div className="order-total">
+        <span>Total</span>
+        <strong>${order.total}</strong>
       </div>
-      <div className="demo-strip-stats">
-        <span><strong>42</strong> tickets</span>
-        <span><strong>$438</strong> promedio</span>
-        <span><strong>12 min</strong> cocina</span>
+      <div className="route-options">
+        <div className="route-option fastest">
+          <span>~{meta.readyAt}</span>
+          <b>Más rápido</b>
+          <strong>{meta.station}</strong>
+          <p>{meta.stationAddress}</p>
+        </div>
+        <div className="route-option closest">
+          <span>~{meta.readyAt}</span>
+          <b>Más cercano</b>
+          <strong>{meta.runner}</strong>
+          <p>{meta.runnerAddress}</p>
+        </div>
+        <button className="more-btn" title="Más opciones"><MoreVertical size={18} /></button>
       </div>
-    </section>
+    </article>
   );
 }
 
-function Metric({ label, value, tone }: { label: string; value: unknown; tone: "green" | "red" | "gold" | "blue" }) {
+function ProgressOrderCard({ order, index }: { order: any; index: number }) {
+  const meta = orderMeta(order, index + 2);
+  const completeItems = order.status === "ready" ? order.items?.length : 1;
+
   return (
-    <div className={`metric-card metric-${tone}`}>
-      <p className="metric-label">{label}</p>
-      <p className="metric-value">{String(value)}</p>
+    <article className="progress-card">
+      <div className="progress-card-head">
+        <TimeRing minutes={meta.minutes} tone={order.status === "ready" ? "blue" : "red"} />
+        <div>
+          <h3>{meta.customer}</h3>
+          <p>{meta.address}</p>
+        </div>
+        <div className="progress-status">
+          <span>#{meta.number}</span>
+          <b>{orderStatusLabel(order.status)}</b>
+        </div>
+      </div>
+      <ul className="order-lines">
+        {order.items?.map((item: any, itemIndex: number) => <li className={itemIndex >= completeItems ? "muted" : ""} key={item.id}>
+          {itemIndex < completeItems ? <CheckCircle2 size={16} /> : <Circle size={16} />}
+          <span>{item.productName}</span>
+          <strong>${linePrice(item.productName)}</strong>
+        </li>)}
+      </ul>
+      <div className="progress-footer">
+        <button className="more-btn" title="Más opciones"><MoreVertical size={18} /></button>
+        <span>Total</span>
+        <strong>${order.total}</strong>
+      </div>
+    </article>
+  );
+}
+
+function TimeRing({ minutes, tone }: { minutes: string; tone: "green" | "blue" | "red" }) {
+  return (
+    <div className={`time-ring time-${tone}`}>
+      <Clock3 size={14} />
+      <span>{minutes}</span>
+    </div>
+  );
+}
+
+function SummaryCard({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div className="summary-card">
+      <span>{label}</span>
+      <strong>{String(value)}</strong>
     </div>
   );
 }
@@ -689,6 +809,64 @@ function ThemeToggle({ compact = false }: { compact?: boolean }) {
       {compact ? null : <span>{label}</span>}
     </button>
   );
+}
+
+function orderMeta(order: any, index: number) {
+  const demos = [
+    {
+      customer: "Tomás Molina",
+      address: "Mesa 1 · 4 personas",
+      number: "93875",
+      minutes: "0:18",
+      readyAt: "12:45",
+      station: "Cocina pastor",
+      stationAddress: "Plancha 2",
+      runner: "Barra fría",
+      runnerAddress: "Salsas y bebidas"
+    },
+    {
+      customer: "Stephanie May",
+      address: "Pedido para llevar",
+      number: "93876",
+      minutes: "0:06",
+      readyAt: "12:45",
+      station: "Cocina comal",
+      stationAddress: "Línea 1",
+      runner: "Empaque",
+      runnerAddress: "Mostrador"
+    },
+    {
+      customer: "Lucas Pineda",
+      address: "Terraza 3",
+      number: "93877",
+      minutes: "10:35",
+      readyAt: "12:58",
+      station: "Cocina caliente",
+      stationAddress: "Línea 2",
+      runner: "Mesero Leo",
+      runnerAddress: "Patio"
+    },
+    {
+      customer: "Tamara Juárez",
+      address: "Entrega · Roma Norte",
+      number: "93878",
+      minutes: "12:15",
+      readyAt: "13:05",
+      station: "Revisión final",
+      stationAddress: "Expo",
+      runner: "Reparto moto",
+      runnerAddress: "Puerta principal"
+    }
+  ];
+  return demos[index % demos.length] ?? { customer: "Cliente", address: orderTypeLabel(order.type), number: order.id?.slice(-5) ?? "00000", minutes: "0:00", readyAt: "Ahora", station: "Cocina", stationAddress: "Línea", runner: "Mostrador", runnerAddress: "Caja" };
+}
+
+function linePrice(productName: string) {
+  if (productName.includes("arrachera")) return "42.00";
+  if (productName.includes("Quesadilla")) return "58.00";
+  if (productName.includes("Guacamole")) return "65.00";
+  if (productName.includes("jamaica")) return "24.00";
+  return "28.00";
 }
 
 function tableStatusLabel(status: string) {
