@@ -5,5 +5,11 @@
   "display": "standalone",
   "background_color": "#f6f4ef",
   "theme_color": "#1f7a5a",
-  "icons": []
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "64x64",
+      "type": "image/svg+xml"
+    }
+  ]
 }

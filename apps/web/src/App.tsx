@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, BarChart3, ChefHat, CheckCircle2, Circle, ClipboardList, Clock3, CreditCard, LogIn, LogOut, MapPin, Menu as MenuIcon, Moon, MoreVertical, Plus, RefreshCw, Save, Search, Send, Settings, SlidersHorizontal, Sparkles, Store, Sun, Truck, Utensils, Wifi } from "lucide-react";
-import { FormEvent, useEffect, useMemo } from "react";
+import { Banknote, BarChart3, BookOpen, ChefHat, CheckCircle2, Circle, ClipboardList, Clock3, CreditCard, LogIn, LogOut, MapPin, Menu as MenuIcon, Moon, MoreVertical, Pause, Play, Plus, RefreshCw, Save, Search, Send, SlidersHorizontal, Sparkles, Store, Sun, Truck, Utensils, Wifi } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 
 const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
@@ -27,6 +27,9 @@ type AuthState = {
   setAuth: (auth: { token: string; organizationId: string; branchId: string }) => void;
   clear: () => void;
 };
+
+type KitchenView = "orders" | "tables" | "menu" | "locations" | "delivery" | "stats" | "settings" | "docs";
+type StatusFilter = "active" | "new" | "assigned" | "preparing" | "ready" | "delivered" | "paid";
 
 const useTheme = create<ThemeState>((set) => ({
   theme: typeof window !== "undefined" && localStorage.getItem("tacoos.theme") === "dark" ? "dark" : "light",
@@ -342,12 +345,22 @@ function POS() {
   const clear = useAuth((state) => state.clear);
   const qc = useQueryClient();
   const isDemo = auth.token === demoToken;
+  const [view, setView] = useState<KitchenView>("orders");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [autoAssign, setAutoAssign] = useState(false);
+  const [demoLive, setDemoLive] = useState(true);
+  const [demoOrders, setDemoOrders] = useState<any[]>([]);
+  const [search, setSearch] = useState("");
   const headers = useMemo(() => ({ token: auth.token, organizationId: auth.organizationId, branchId: auth.branchId }), [auth]);
   const dashboard = useQuery({ queryKey: ["dashboard", auth.token], queryFn: () => api<Record<string, string | number>>("/api/v1/dashboard", {}, auth.token) });
   const tables = useQuery({ queryKey: ["tables", auth.token], queryFn: () => api<any[]>("/api/v1/tables", {}, auth.token) });
   const products = useQuery({ queryKey: ["products", auth.token], queryFn: () => api<any[]>("/api/v1/products", {}, auth.token) });
   const orders = useQuery({ queryKey: ["orders", auth.token], queryFn: () => api<any[]>("/api/v1/orders", {}, auth.token) });
   const inventory = useQuery({ queryKey: ["inventory", auth.token], queryFn: () => api<any[]>("/api/v1/inventory/items", {}, auth.token) });
+  const statusMutation = useMutation({
+    mutationFn: ({ id, next }: { id: string; next: string }) => api(`/api/v1/orders/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: next }) }, auth.token),
+    onSuccess: () => qc.invalidateQueries()
+  });
 
   useEffect(() => {
     if (isDemo) return;
@@ -358,20 +371,74 @@ function POS() {
     return () => ws.close();
   }, [auth.token, isDemo, qc]);
 
-  const activeOrders = (orders.data ?? []).filter((order) => order.status !== "paid" && order.status !== "cancelled");
-  const newOrders = activeOrders.filter((order) => order.status === "sent_to_kitchen").slice(0, 2);
-  const visibleNewOrders = activeOrders.slice(0, 2);
-  const inProgressOrders = activeOrders.filter((order) => order.status !== "sent_to_kitchen");
+  useEffect(() => {
+    if (!isDemo || !orders.data?.length || demoOrders.length) return;
+    setDemoOrders(orders.data.map((order, index) => ({
+      ...order,
+      status: ["new", "assigned", "preparing"][index] ?? order.status,
+      createdAt: Date.now() - (index + 1) * 420000
+    })));
+  }, [demoOrders.length, isDemo, orders.data]);
+
+  useEffect(() => {
+    if (!isDemo || !demoLive) return;
+    const timer = window.setInterval(() => {
+      setDemoOrders((current) => [makeIncomingOrder(Date.now() + current.length, autoAssign), ...current].slice(0, 18));
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, [autoAssign, demoLive, isDemo]);
+
+  const sourceOrders = isDemo ? demoOrders : orders.data ?? [];
+  const visibleOrders = sourceOrders.filter((order) => order.status !== "cancelled");
+  const activeOrders = visibleOrders.filter((order) => order.status !== "paid");
+  const filteredOrders = (statusFilter === "paid" ? visibleOrders : activeOrders).filter((order) => {
+    if (statusFilter === "active") return true;
+    if (statusFilter === "preparing") return ["sent_to_kitchen", "preparing"].includes(order.status);
+    return order.status === statusFilter;
+  });
+  const searchedOrders = filteredOrders.filter((order) => {
+    const value = `${order.id} ${order.type} ${order.status} ${order.items?.map((item: any) => item.productName).join(" ")}`.toLowerCase();
+    return value.includes(search.toLowerCase());
+  });
+  const newOrders = searchedOrders.filter((order) => ["new", "assigned"].includes(order.status)).slice(0, 4);
+  const inProgressOrders = searchedOrders.filter((order) => ["sent_to_kitchen", "preparing", "ready", "delivered", "paid"].includes(order.status));
   const now = new Date();
   const dateLabel = now.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
   const timeLabel = now.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
   const statusTabs = [
-    { label: "Nuevo", value: isDemo ? 5 : newOrders.length, tone: "dark" },
-    { label: "Asignado", value: Math.max(tables.data?.filter((table) => table.status === "occupied").length ?? 0, 5), tone: "gold" },
-    { label: "En cocina", value: Math.max(activeOrders.filter((order) => order.status === "preparing").length, 12), tone: "red" },
-    { label: "En ruta", value: Math.max(activeOrders.filter((order) => order.status === "ready").length, 10), tone: "blue" },
-    { label: "Completado", value: isDemo ? 85 : 0, tone: "plain" }
+    { label: "Nuevo", filter: "new" as const, value: activeOrders.filter((order) => order.status === "new").length, tone: "dark" },
+    { label: "Asignado", filter: "assigned" as const, value: activeOrders.filter((order) => order.status === "assigned").length, tone: "gold" },
+    { label: "En cocina", filter: "preparing" as const, value: activeOrders.filter((order) => ["sent_to_kitchen", "preparing"].includes(order.status)).length, tone: "red" },
+    { label: "Listo", filter: "ready" as const, value: activeOrders.filter((order) => order.status === "ready").length, tone: "blue" },
+    { label: "Completado", filter: "paid" as const, value: visibleOrders.filter((order) => order.status === "paid").length, tone: "plain" }
   ];
+  const navItems = [
+    { id: "orders" as const, label: "Pedidos", icon: ClipboardList },
+    { id: "tables" as const, label: "Mesas", icon: Utensils },
+    { id: "menu" as const, label: "Menú", icon: MenuIcon },
+    { id: "locations" as const, label: "Sucursales", icon: MapPin },
+    { id: "delivery" as const, label: "Reparto", icon: Truck },
+    { id: "stats" as const, label: "Estadísticas", icon: BarChart3 },
+    { id: "settings" as const, label: "Ajustes", icon: SlidersHorizontal },
+    { id: "docs" as const, label: "Documentación", icon: BookOpen }
+  ];
+
+  function updateOrderStatus(id: string, next: string) {
+    if (isDemo) {
+      setDemoOrders((current) => current.map((order) => order.id === id ? { ...order, status: next } : order));
+      return;
+    }
+    statusMutation.mutate({ id, next });
+  }
+
+  function addDemoOrder() {
+    setDemoOrders((current) => [makeIncomingOrder(Date.now() + current.length, autoAssign), ...current].slice(0, 18));
+  }
+
+  function clearCompleted() {
+    if (!isDemo) return;
+    setDemoOrders((current) => current.filter((order) => order.status !== "paid" && order.status !== "cancelled"));
+  }
 
   return (
     <main className="kitchen-shell">
@@ -390,13 +457,14 @@ function POS() {
               <strong>{timeLabel}</strong>
             </div>
             <nav className="kitchen-nav" aria-label="Principal">
-              <a className="active"><ClipboardList size={20} /> Pedidos</a>
-              <a><Utensils size={20} /> Mesas</a>
-              <a><MenuIcon size={20} /> Menú</a>
-              <a><MapPin size={20} /> Sucursales</a>
-              <a><Truck size={20} /> Reparto</a>
-              <a><BarChart3 size={20} /> Estadísticas</a>
-              <a><SlidersHorizontal size={20} /> Ajustes</a>
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button className={view === item.id ? "active" : ""} type="button" onClick={() => setView(item.id)} key={item.id}>
+                    <Icon size={20} /> {item.label}
+                  </button>
+                );
+              })}
             </nav>
           </div>
           <div className="kitchen-sidebar-footer">
@@ -416,60 +484,76 @@ function POS() {
         </aside>
 
         <section className="kitchen-main">
-          <header className="kitchen-topbar">
-            <div className="status-tabs">
-              {statusTabs.map((tab) => <div className={`status-tab status-tab-${tab.tone}`} key={tab.label}>
-                <span>{tab.value}</span>
-                <strong>{tab.label}</strong>
-              </div>)}
-            </div>
-          </header>
+          {view === "orders" ? (
+            <>
+              <header className="kitchen-topbar">
+                <button className={statusFilter === "active" ? "status-tab status-tab-dark" : "status-tab"} type="button" onClick={() => setStatusFilter("active")}>
+                  <span>{activeOrders.length}</span>
+                  <strong>Activos</strong>
+                </button>
+                {statusTabs.map((tab) => <button className={`status-tab status-tab-${tab.tone} ${statusFilter === tab.filter ? "selected" : ""}`} type="button" onClick={() => setStatusFilter(tab.filter)} key={tab.label}>
+                  <span>{tab.value}</span>
+                  <strong>{tab.label}</strong>
+                </button>)}
+              </header>
 
-          <section className="kitchen-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">{isDemo ? "Datos simulados" : "Operación en vivo"}</p>
-                <h2>Nuevo</h2>
-              </div>
-              <label className="auto-switch">
-                <input type="checkbox" />
-                <span />
-                Auto-asignar nuevos pedidos
-              </label>
-            </div>
+              <section className="kitchen-section">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">{isDemo ? "Demo en tiempo real" : "Operación en vivo"}</p>
+                    <h2>Pedidos nuevos</h2>
+                  </div>
+                  <div className="board-actions">
+                    <button className="btn btn-secondary" type="button" onClick={() => setDemoLive((value) => !value)} disabled={!isDemo}>
+                      {demoLive ? <Pause size={18} /> : <Play size={18} />} {demoLive ? "Pausar demo" : "Reanudar demo"}
+                    </button>
+                    <button className="btn btn-primary" type="button" onClick={addDemoOrder} disabled={!isDemo}><Plus size={18} /> Pedido demo</button>
+                    <label className="auto-switch">
+                      <input type="checkbox" checked={autoAssign} onChange={(event) => setAutoAssign(event.target.checked)} />
+                      <span />
+                      Auto-asignar
+                    </label>
+                  </div>
+                </div>
 
-            <div className="new-order-grid">
-              {visibleNewOrders.map((order, index) => <NewOrderCard key={order.id} order={order} index={index} />)}
-              {activeOrders.length === 0 ? <p className="empty-state">Sin pedidos nuevos</p> : null}
-            </div>
-          </section>
+                <div className="new-order-grid">
+                  {newOrders.map((order, index) => <NewOrderCard key={order.id} order={order} index={index} onAdvance={() => updateOrderStatus(order.id, nextOrderStatus(order.status))} />)}
+                  {newOrders.length === 0 ? <p className="empty-state">No hay pedidos nuevos con este filtro.</p> : null}
+                </div>
+              </section>
 
-          <section className="kitchen-section">
-            <div className="section-heading">
-              <h2>En progreso</h2>
-              <div className="search-box">
-                <Search size={18} />
-                <input placeholder="Buscar pedidos" />
-              </div>
-            </div>
-            <div className="progress-grid">
-              {(inProgressOrders.length ? inProgressOrders : activeOrders).map((order, index) => <ProgressOrderCard key={order.id} order={order} index={index} />)}
-            </div>
-          </section>
+              <section className="kitchen-section">
+                <div className="section-heading">
+                  <h2>En progreso</h2>
+                  <div className="search-box">
+                    <Search size={18} />
+                    <input placeholder="Buscar pedidos" value={search} onChange={(event) => setSearch(event.target.value)} />
+                  </div>
+                </div>
+                <div className="progress-grid">
+                  {inProgressOrders.map((order, index) => <ProgressOrderCard key={order.id} order={order} index={index} onAdvance={() => updateOrderStatus(order.id, nextOrderStatus(order.status))} onCancel={() => updateOrderStatus(order.id, "cancelled")} />)}
+                  {inProgressOrders.length === 0 ? <p className="empty-state">No hay pedidos en progreso.</p> : null}
+                </div>
+              </section>
 
-          <section className="kitchen-summary">
-            <SummaryCard label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} />
-            <SummaryCard label="Pedidos activos" value={dashboard.data?.active_orders ?? activeOrders.length} />
-            <SummaryCard label="Inventario bajo" value={dashboard.data?.low_inventory ?? inventory.data?.length ?? 0} />
-            <SummaryCard label="Productos" value={products.data?.length ?? 0} />
-          </section>
+              <section className="kitchen-summary">
+                <SummaryCard label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} />
+                <SummaryCard label="Pedidos activos" value={activeOrders.length} />
+                <SummaryCard label="Inventario bajo" value={dashboard.data?.low_inventory ?? inventory.data?.length ?? 0} />
+                <button className="summary-card summary-button" type="button" onClick={clearCompleted} disabled={!isDemo}>
+                  <span>Limpieza demo</span>
+                  <strong>Quitar completados</strong>
+                </button>
+              </section>
+            </>
+          ) : <KitchenModuleView view={view} tables={tables.data ?? []} products={products.data ?? []} inventory={inventory.data ?? []} orders={visibleOrders} />}
         </section>
       </section>
     </main>
   );
 }
 
-function NewOrderCard({ order, index }: { order: any; index: number }) {
+function NewOrderCard({ order, index, onAdvance }: { order: any; index: number; onAdvance: () => void }) {
   const meta = orderMeta(order, index);
 
   return (
@@ -487,27 +571,30 @@ function NewOrderCard({ order, index }: { order: any; index: number }) {
         <strong>${order.total}</strong>
       </div>
       <div className="route-options">
-        <div className="route-option fastest">
+        <button className="route-option fastest" type="button" onClick={onAdvance}>
           <span>~{meta.readyAt}</span>
           <b>Más rápido</b>
           <strong>{meta.station}</strong>
           <p>{meta.stationAddress}</p>
-        </div>
-        <div className="route-option closest">
+        </button>
+        <button className="route-option closest" type="button" onClick={onAdvance}>
           <span>~{meta.readyAt}</span>
           <b>Más cercano</b>
           <strong>{meta.runner}</strong>
           <p>{meta.runnerAddress}</p>
-        </div>
+        </button>
         <button className="more-btn" title="Más opciones"><MoreVertical size={18} /></button>
+      </div>
+      <div className="card-actions">
+        <button className="btn btn-primary" type="button" onClick={onAdvance}>{nextOrderActionLabel(order.status)}</button>
       </div>
     </article>
   );
 }
 
-function ProgressOrderCard({ order, index }: { order: any; index: number }) {
+function ProgressOrderCard({ order, index, onAdvance, onCancel }: { order: any; index: number; onAdvance: () => void; onCancel: () => void }) {
   const meta = orderMeta(order, index + 2);
-  const completeItems = order.status === "ready" ? order.items?.length : 1;
+  const completeItems = ["ready", "delivered", "paid"].includes(order.status) ? order.items?.length : 1;
 
   return (
     <article className="progress-card">
@@ -534,6 +621,10 @@ function ProgressOrderCard({ order, index }: { order: any; index: number }) {
         <span>Total</span>
         <strong>${order.total}</strong>
       </div>
+      <div className="card-actions">
+        {order.status === "paid" ? <span className="status-pill">Completado</span> : <button className="btn btn-primary" type="button" onClick={onAdvance}>{nextOrderActionLabel(order.status)}</button>}
+        {order.status === "paid" ? null : <button className="btn" type="button" onClick={onCancel}>Cancelar</button>}
+      </div>
     </article>
   );
 }
@@ -553,6 +644,64 @@ function SummaryCard({ label, value }: { label: string; value: unknown }) {
       <span>{label}</span>
       <strong>{String(value)}</strong>
     </div>
+  );
+}
+
+function KitchenModuleView({ view, tables, products, inventory, orders }: { view: KitchenView; tables: any[]; products: any[]; inventory: any[]; orders: any[] }) {
+  if (view === "docs") return <DocumentationView />;
+
+  const titles: Record<KitchenView, { title: string; subtitle: string }> = {
+    orders: { title: "Pedidos", subtitle: "Flujo operativo de cocina" },
+    tables: { title: "Mesas", subtitle: "Estado de salón y capacidad" },
+    menu: { title: "Menú", subtitle: "Productos disponibles para venta" },
+    locations: { title: "Sucursales", subtitle: "Operación por punto de venta" },
+    delivery: { title: "Reparto", subtitle: "Pedidos listos o en camino" },
+    stats: { title: "Estadísticas", subtitle: "Lectura rápida del turno" },
+    settings: { title: "Ajustes", subtitle: "Preferencias del tablero" },
+    docs: { title: "Documentación", subtitle: "Guía del sistema" }
+  };
+  const title = titles[view];
+
+  return (
+    <section className="module-page">
+      <div className="module-hero">
+        <p className="eyebrow">{title.subtitle}</p>
+        <h2>{title.title}</h2>
+      </div>
+      {view === "tables" ? <div className="module-grid">{tables.map((table) => <button className="module-card" type="button" key={table.id}><strong>{table.name}</strong><span>{tableStatusLabel(table.status)} · {table.seats} lugares</span></button>)}</div> : null}
+      {view === "menu" ? <div className="module-grid">{products.map((product) => <button className="module-card" type="button" key={product.id}><strong>{product.name}</strong><span>${product.price}</span></button>)}</div> : null}
+      {view === "locations" ? <div className="module-grid"><button className="module-card active" type="button"><strong>{demoCompany.branch}</strong><span>Abierta · Caja activa · {orders.length} pedidos</span></button><button className="module-card" type="button"><strong>Condesa</strong><span>Preparando apertura</span></button></div> : null}
+      {view === "delivery" ? <div className="module-grid">{orders.filter((order) => ["ready", "delivered"].includes(order.status)).map((order) => <button className="module-card" type="button" key={order.id}><strong>#{order.id.slice(-5)}</strong><span>{orderTypeLabel(order.type)} · {orderStatusLabel(order.status)}</span></button>)}</div> : null}
+      {view === "stats" ? <div className="module-grid"><SummaryCard label="Tickets" value={orders.length} /><SummaryCard label="Productos" value={products.length} /><SummaryCard label="Mesas" value={tables.length} /><SummaryCard label="Insumos" value={inventory.length} /></div> : null}
+      {view === "settings" ? <div className="module-grid"><button className="module-card" type="button"><strong>Auto-asignación</strong><span>Activa el switch en Pedidos para simular asignación automática.</span></button><button className="module-card" type="button"><strong>Tema</strong><span>Usa el botón de luna/sol para alternar claro y oscuro.</span></button></div> : null}
+    </section>
+  );
+}
+
+function DocumentationView() {
+  const docs = [
+    ["Pedidos", "Recibe órdenes nuevas, asígnalas, mándalas a cocina, márcalas listas, libéralas y complétalas."],
+    ["Mesas", "Muestra ocupación, reservaciones y capacidad para que salón y cocina compartan contexto."],
+    ["Menú", "Lista productos activos del POS; en el demo alimenta las órdenes simuladas."],
+    ["Reparto", "Concentra pedidos listos, liberados o de entrega para evitar perder órdenes."],
+    ["Estadísticas", "Resume ventas, pedidos activos, inventario bajo y volumen del turno."],
+    ["Demo realtime", "Cada 7 segundos entra un pedido. Puedes pausar, crear pedidos manuales y limpiar completados."]
+  ];
+
+  return (
+    <section className="module-page">
+      <div className="module-hero">
+        <p className="eyebrow">Guía interna</p>
+        <h2>Documentación del sistema</h2>
+        <p>Esta pestaña explica qué hace cada módulo y cómo leer el flujo operativo sin salir del POS.</p>
+      </div>
+      <div className="docs-grid">
+        {docs.map(([title, body]) => <article className="doc-card" key={title}>
+          <h3>{title}</h3>
+          <p>{body}</p>
+        </article>)}
+      </div>
+    </section>
   );
 }
 
@@ -858,7 +1007,13 @@ function orderMeta(order: any, index: number) {
       runnerAddress: "Puerta principal"
     }
   ];
-  return demos[index % demos.length] ?? { customer: "Cliente", address: orderTypeLabel(order.type), number: order.id?.slice(-5) ?? "00000", minutes: "0:00", readyAt: "Ahora", station: "Cocina", stationAddress: "Línea", runner: "Mostrador", runnerAddress: "Caja" };
+  const meta = demos[index % demos.length] ?? demos[0];
+  return {
+    ...meta,
+    customer: order.customer ?? meta.customer,
+    address: order.type === "table" ? meta.address : orderTypeLabel(order.type),
+    number: order.id?.replace(/\D/g, "").slice(-5).padStart(5, "0") ?? meta.number
+  };
 }
 
 function linePrice(productName: string) {
@@ -867,6 +1022,47 @@ function linePrice(productName: string) {
   if (productName.includes("Guacamole")) return "65.00";
   if (productName.includes("jamaica")) return "24.00";
   return "28.00";
+}
+
+function makeIncomingOrder(seed: number, autoAssign: boolean) {
+  const customers = ["Ana Robles", "Diego Santos", "Paola Cruz", "Iván Herrera", "Nadia León", "Marco Villa"];
+  const combos = [
+    [{ id: `item-${seed}-1`, quantity: 3, productName: "Taco al pastor" }, { id: `item-${seed}-2`, quantity: 1, productName: "Agua de jamaica" }],
+    [{ id: `item-${seed}-1`, quantity: 2, productName: "Taco de arrachera" }],
+    [{ id: `item-${seed}-1`, quantity: 1, productName: "Quesadilla de birria" }, { id: `item-${seed}-2`, quantity: 1, productName: "Guacamole chico" }]
+  ];
+  const items = combos[seed % combos.length];
+  const total = items.reduce((sum, item) => sum + Number(linePrice(item.productName)) * item.quantity, 0).toFixed(2);
+
+  return {
+    id: `demo-${seed}`,
+    total,
+    type: seed % 3 === 0 ? "delivery" : seed % 2 === 0 ? "takeaway" : "table",
+    status: autoAssign ? "assigned" : "new",
+    createdAt: Date.now(),
+    customer: customers[seed % customers.length],
+    items
+  };
+}
+
+function nextOrderStatus(status: string) {
+  if (status === "new") return "assigned";
+  if (status === "assigned") return "preparing";
+  if (status === "sent_to_kitchen") return "preparing";
+  if (status === "preparing") return "ready";
+  if (status === "ready") return "delivered";
+  if (status === "delivered") return "paid";
+  return "paid";
+}
+
+function nextOrderActionLabel(status: string) {
+  if (status === "new") return "Asignar";
+  if (status === "assigned") return "Enviar a cocina";
+  if (status === "sent_to_kitchen") return "Preparar";
+  if (status === "preparing") return "Marcar listo";
+  if (status === "ready") return "Liberar";
+  if (status === "delivered") return "Completar";
+  return "Completar";
 }
 
 function tableStatusLabel(status: string) {
@@ -888,10 +1084,13 @@ function orderTypeLabel(type: string) {
 }
 
 function orderStatusLabel(status: string) {
+  if (status === "new") return "Nuevo";
+  if (status === "assigned") return "Asignado";
   if (status === "sent_to_kitchen") return "En cocina";
   if (status === "preparing") return "Preparando";
   if (status === "ready") return "Listo";
   if (status === "delivered") return "Entregado";
+  if (status === "paid") return "Completado";
   if (status === "cancelled") return "Cancelado";
   return status;
 }
