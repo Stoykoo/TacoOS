@@ -1,0 +1,27 @@
+{
+  "name": "tacoos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/api & npm run dev -w apps/web",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "db:setup": "npm run db:setup -w apps/api",
+    "db:migrate": "npm run db:migrate -w apps/api",
+    "build": "npm run build -ws",
+    "test": "npm run test -ws --if-present",
+    "lint": "npm run lint -ws --if-present"
+  },
+  "overrides": {
+    "drizzle-orm": "^0.45.2",
+    "postcss": "^8.5.10"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
