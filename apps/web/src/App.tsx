@@ -1,10 +1,24 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, ChefHat, CreditCard, LogIn, Plus, RefreshCw, Save, Send, Store, Utensils, Wifi } from "lucide-react";
+import { Banknote, ChefHat, CreditCard, LogIn, LogOut, Moon, Plus, RefreshCw, Save, Send, Sparkles, Store, Sun, Utensils, Wifi } from "lucide-react";
 import { FormEvent, useEffect, useMemo } from "react";
 import { create } from "zustand";
 
 const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 const queryClient = new QueryClient();
+const demoToken = "tacoos.demo";
+const demoAuth = { token: demoToken, organizationId: "org-demo-cometa", branchId: "branch-roma-norte" };
+const demoCompany = {
+  organization: "Taquería La Cometa",
+  branch: "Roma Norte",
+  manager: "María Solís"
+};
+
+type ThemeMode = "light" | "dark";
+
+type ThemeState = {
+  theme: ThemeMode;
+  toggle: () => void;
+};
 
 type AuthState = {
   token: string;
@@ -13,6 +27,15 @@ type AuthState = {
   setAuth: (auth: { token: string; organizationId: string; branchId: string }) => void;
   clear: () => void;
 };
+
+const useTheme = create<ThemeState>((set) => ({
+  theme: typeof window !== "undefined" && localStorage.getItem("tacoos.theme") === "dark" ? "dark" : "light",
+  toggle: () => set((state) => {
+    const next = state.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("tacoos.theme", next);
+    return { theme: next };
+  })
+}));
 
 const useAuth = create<AuthState>((set) => ({
   token: typeof window !== "undefined" ? localStorage.getItem("tacoos.token") ?? "" : "",
@@ -32,7 +55,70 @@ const useAuth = create<AuthState>((set) => ({
   }
 }));
 
+const demoFixtures: Record<string, unknown> = {
+  "/api/v1/dashboard": {
+    sales_today: "18,420.00",
+    active_orders: 5,
+    occupied_tables: 6,
+    low_inventory: 2
+  },
+  "/api/v1/tables": [
+    { id: "table-1", name: "Mesa 1", seats: 4, status: "occupied" },
+    { id: "table-2", name: "Mesa 2", seats: 2, status: "available" },
+    { id: "table-3", name: "Terraza 3", seats: 6, status: "reserved" },
+    { id: "table-4", name: "Barra", seats: 5, status: "occupied" },
+    { id: "table-5", name: "Patio 5", seats: 4, status: "available" },
+    { id: "table-6", name: "Mesa 6", seats: 4, status: "occupied" }
+  ],
+  "/api/v1/products": [
+    { id: "prod-1", name: "Taco al pastor", price: "28.00" },
+    { id: "prod-2", name: "Taco de arrachera", price: "42.00" },
+    { id: "prod-3", name: "Quesadilla de birria", price: "58.00" },
+    { id: "prod-4", name: "Agua de jamaica", price: "24.00" },
+    { id: "prod-5", name: "Guacamole chico", price: "65.00" }
+  ],
+  "/api/v1/orders": [
+    {
+      id: "order-1",
+      total: "196.00",
+      type: "table",
+      status: "sent_to_kitchen",
+      items: [
+        { id: "item-1", quantity: 4, productName: "Taco al pastor" },
+        { id: "item-2", quantity: 2, productName: "Agua de jamaica" }
+      ]
+    },
+    {
+      id: "order-2",
+      total: "142.00",
+      type: "takeaway",
+      status: "preparing",
+      items: [
+        { id: "item-3", quantity: 2, productName: "Quesadilla de birria" },
+        { id: "item-4", quantity: 1, productName: "Guacamole chico" }
+      ]
+    },
+    {
+      id: "order-3",
+      total: "252.00",
+      type: "delivery",
+      status: "ready",
+      items: [
+        { id: "item-5", quantity: 6, productName: "Taco de arrachera" }
+      ]
+    }
+  ],
+  "/api/v1/inventory/items": [
+    { inventory_item_id: "inv-1", name: "Tortilla de maíz", quantity: "18.5", unit: "kg" },
+    { inventory_item_id: "inv-2", name: "Pastor marinado", quantity: "7.0", unit: "kg" },
+    { inventory_item_id: "inv-3", name: "Cilantro", quantity: "1.5", unit: "kg" },
+    { inventory_item_id: "inv-4", name: "Limón", quantity: "4.2", unit: "kg" }
+  ]
+};
+
 async function api<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+  if (token === demoToken) return demoApi<T>(path, options);
+
   const response = await fetch(`${apiUrl}${path}`, {
     ...options,
     headers: {
@@ -45,36 +131,69 @@ async function api<T>(path: string, options: RequestInit = {}, token?: string): 
   return response.json();
 }
 
+function demoApi<T>(path: string, options: RequestInit): T {
+  const method = (options.method ?? "GET").toUpperCase();
+  if (method !== "GET") return { ok: true } as T;
+  const key = path.split("?")[0];
+  return structuredClone((demoFixtures[key] ?? {}) as T);
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TacoOS />
+      <ThemeRoot>
+        <TacoOS />
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }
 
-function TacoOS() {
-  const auth = useAuth();
-  const setup = useQuery({ queryKey: ["setup"], queryFn: () => api<{ needsBootstrap: boolean }>("/api/v1/setup/status") });
+function ThemeRoot({ children }: { children: React.ReactNode }) {
+  const theme = useTheme((state) => state.theme);
 
-  if (setup.isLoading) return <Fullscreen title="TacoOS" subtitle="Conectando API local" />;
-  if (setup.error) return <Fullscreen title="TacoOS" subtitle="API local no disponible" />;
-  if (!auth.token && setup.data?.needsBootstrap) return <Bootstrap />;
-  if (!auth.token) return <Login />;
-  return <POS />;
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  return children;
 }
 
-function Fullscreen({ title, subtitle }: { title: string; subtitle: string }) {
+function TacoOS() {
+  const auth = useAuth();
+  const setAuth = useAuth((state) => state.setAuth);
+  const setup = useQuery({
+    queryKey: ["setup"],
+    queryFn: () => api<{ needsBootstrap: boolean }>("/api/v1/setup/status"),
+    enabled: !auth.token
+  });
+
+  if (auth.token) return <POS />;
+  if (setup.isLoading) return <Fullscreen title="TacoOS" subtitle="Conectando API local" />;
+  if (setup.error) {
+    return (
+      <Fullscreen
+        title="TacoOS"
+        subtitle="API local no disponible"
+        action={<button className="btn btn-primary w-full" onClick={() => setAuth(demoAuth)}><Sparkles size={18} /> Ver demo con datos</button>}
+      />
+    );
+  }
+  if (setup.data?.needsBootstrap) return <Bootstrap />;
+  return <Login />;
+}
+
+function Fullscreen({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) {
   return (
     <main className="auth-shell">
       <section className="panel w-full max-w-sm p-6 shadow-[var(--shadow)]">
         <div className="brand-lockup">
-          <div className="brand-icon">T</div>
+          <BrandIcon />
           <div>
             <h1 className="text-2xl font-black">{title}</h1>
             <p className="text-sm text-[var(--muted)]">{subtitle}</p>
           </div>
         </div>
+        {action ? <div className="mt-5">{action}</div> : null}
       </section>
     </main>
   );
@@ -83,18 +202,22 @@ function Fullscreen({ title, subtitle }: { title: string; subtitle: string }) {
 function AuthFrame({ mode, children }: { mode: "setup" | "login"; children: React.ReactNode }) {
   return (
     <main className="auth-shell">
+      <ThemeToggle />
       <section className="auth-card">
         <aside className="brand-pane">
-          <div className="grid gap-6">
+          <div className="brand-top">
             <div className="brand-mark">
-              <span className="grid h-10 w-10 place-items-center rounded-lg bg-black/25 text-[var(--maiz)]">T</span>
+              <BrandIcon />
               <span>TacoOS</span>
             </div>
             <span className="brand-chip">{mode === "setup" ? "Primer arranque" : "Acceso local"}</span>
           </div>
+
+          <TacoHeroArt />
+
           <div className="brand-stat-grid">
             <div className="brand-stat">
-              <span>Edge Server</span>
+              <span>Edge server</span>
               <strong>Local</strong>
             </div>
             <div className="brand-stat">
@@ -102,7 +225,7 @@ function AuthFrame({ mode, children }: { mode: "setup" | "login"; children: Reac
               <strong>PostgreSQL</strong>
             </div>
             <div className="brand-stat">
-              <span>Operacion</span>
+              <span>Operación</span>
               <strong>POS</strong>
             </div>
           </div>
@@ -134,20 +257,20 @@ function Bootstrap() {
     <AuthFrame mode="setup">
       <form onSubmit={submit} className="auth-form">
         <div>
-          <p className="eyebrow">Configuracion inicial</p>
-          <h1 className="mt-1 text-3xl font-black">Crear operacion</h1>
+          <p className="eyebrow">Configuración inicial</p>
+          <h1 className="mt-1 text-3xl font-black">Crear operación</h1>
         </div>
         <div className="form-grid">
           <div className="field-group">
-            <label>Organizacion</label>
-            <input className="field" name="organizationName" placeholder="Taqueria El Norte" required />
+            <label>Organización</label>
+            <input className="field" name="organizationName" placeholder="Taquería El Norte" required />
           </div>
           <div className="field-group">
             <label>Sucursal</label>
             <input className="field" name="branchName" placeholder="Centro" required />
           </div>
           <div className="field-group">
-            <label>Owner</label>
+            <label>Dueño</label>
             <input className="field" name="fullName" placeholder="Nombre completo" required />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -156,13 +279,16 @@ function Bootstrap() {
               <input className="field" name="email" placeholder="owner@tacoos.local" type="email" required />
             </div>
             <div className="field-group">
-              <label>Password</label>
-              <input className="field" name="password" placeholder="Minimo 10 caracteres" type="password" minLength={10} required />
+              <label>Contraseña</label>
+              <input className="field" name="password" placeholder="Mínimo 10 caracteres" type="password" minLength={10} required />
             </div>
           </div>
         </div>
-        <button className="btn btn-primary w-full" disabled={mutation.isPending}><Save size={18} /> Crear</button>
-        {mutation.error ? <p className="text-sm text-[var(--accent-2)]">{mutation.error.message}</p> : null}
+        <div className="grid gap-2">
+          <button className="btn btn-primary w-full" disabled={mutation.isPending}><Save size={18} /> Crear operación</button>
+          <button className="btn btn-secondary w-full" type="button" onClick={() => setAuth(demoAuth)}><Sparkles size={18} /> Ver demo con datos</button>
+        </div>
+        {mutation.error ? <p className="text-sm text-[var(--danger)]">{mutation.error.message}</p> : null}
       </form>
     </AuthFrame>
   );
@@ -188,7 +314,7 @@ function Login() {
     <AuthFrame mode="login">
       <form onSubmit={submit} className="auth-form">
         <div>
-          <p className="eyebrow">Sesion</p>
+          <p className="eyebrow">Sesión</p>
           <h1 className="mt-1 text-3xl font-black">Entrar a TacoOS</h1>
         </div>
         <div className="form-grid">
@@ -197,12 +323,15 @@ function Login() {
             <input className="field" name="email" placeholder="owner@tacoos.local" type="email" required />
           </div>
           <div className="field-group">
-            <label>Password</label>
-            <input className="field" name="password" placeholder="Password" type="password" required />
+            <label>Contraseña</label>
+            <input className="field" name="password" placeholder="Contraseña" type="password" required />
           </div>
         </div>
-        <button className="btn btn-primary w-full" disabled={mutation.isPending}><LogIn size={18} /> Entrar</button>
-        {mutation.error ? <p className="text-sm text-[var(--accent-2)]">{mutation.error.message}</p> : null}
+        <div className="grid gap-2">
+          <button className="btn btn-primary w-full" disabled={mutation.isPending}><LogIn size={18} /> Entrar</button>
+          <button className="btn btn-secondary w-full" type="button" onClick={() => setAuth(demoAuth)}><Sparkles size={18} /> Ver demo con datos</button>
+        </div>
+        {mutation.error ? <p className="text-sm text-[var(--danger)]">{mutation.error.message}</p> : null}
       </form>
     </AuthFrame>
   );
@@ -210,21 +339,24 @@ function Login() {
 
 function POS() {
   const auth = useAuth();
+  const clear = useAuth((state) => state.clear);
   const qc = useQueryClient();
+  const isDemo = auth.token === demoToken;
   const headers = useMemo(() => ({ token: auth.token, organizationId: auth.organizationId, branchId: auth.branchId }), [auth]);
-  const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: () => api<Record<string, string | number>>("/api/v1/dashboard", {}, auth.token) });
-  const tables = useQuery({ queryKey: ["tables"], queryFn: () => api<any[]>("/api/v1/tables", {}, auth.token) });
-  const products = useQuery({ queryKey: ["products"], queryFn: () => api<any[]>("/api/v1/products", {}, auth.token) });
-  const orders = useQuery({ queryKey: ["orders"], queryFn: () => api<any[]>("/api/v1/orders", {}, auth.token) });
-  const inventory = useQuery({ queryKey: ["inventory"], queryFn: () => api<any[]>("/api/v1/inventory/items", {}, auth.token) });
+  const dashboard = useQuery({ queryKey: ["dashboard", auth.token], queryFn: () => api<Record<string, string | number>>("/api/v1/dashboard", {}, auth.token) });
+  const tables = useQuery({ queryKey: ["tables", auth.token], queryFn: () => api<any[]>("/api/v1/tables", {}, auth.token) });
+  const products = useQuery({ queryKey: ["products", auth.token], queryFn: () => api<any[]>("/api/v1/products", {}, auth.token) });
+  const orders = useQuery({ queryKey: ["orders", auth.token], queryFn: () => api<any[]>("/api/v1/orders", {}, auth.token) });
+  const inventory = useQuery({ queryKey: ["inventory", auth.token], queryFn: () => api<any[]>("/api/v1/inventory/items", {}, auth.token) });
 
   useEffect(() => {
+    if (isDemo) return;
     const ws = new WebSocket(`${apiUrl.replace(/^http/, "ws")}/api/v1/events?token=${auth.token}`);
     ws.onmessage = () => {
       qc.invalidateQueries();
     };
     return () => ws.close();
-  }, [auth.token, qc]);
+  }, [auth.token, isDemo, qc]);
 
   const activeOrders = (orders.data ?? []).filter((order) => order.status !== "paid" && order.status !== "cancelled");
 
@@ -233,25 +365,30 @@ function POS() {
       <header className="app-header">
         <div className="app-bar">
           <div className="brand-lockup">
-            <div className="brand-icon">T</div>
+            <BrandIcon />
             <div>
               <h1 className="text-xl font-black leading-none">TacoOS</h1>
-              <p className="mt-1 text-xs font-bold uppercase text-[var(--muted)]">Local Edge POS</p>
+              <p className="mt-1 text-xs font-bold uppercase text-[var(--muted)]">{isDemo ? demoCompany.organization : "Local Edge POS"}</p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="header-actions">
             <span className="status-pill"><Wifi size={14} /> Local</span>
+            {isDemo ? <span className="status-pill warn"><Sparkles size={14} /> Demo</span> : null}
+            <ThemeToggle compact />
             <button className="btn" onClick={() => qc.invalidateQueries()}><RefreshCw size={18} /> Actualizar</button>
+            <button className="btn" onClick={clear} title="Salir"><LogOut size={18} /> Salir</button>
           </div>
         </div>
       </header>
 
       <div className="content-shell">
+        {isDemo ? <DemoStrip /> : null}
+
         <section className="grid gap-3 sm:grid-cols-4">
-          <Metric label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} />
-          <Metric label="Pedidos" value={dashboard.data?.active_orders ?? 0} />
-          <Metric label="Mesas ocupadas" value={dashboard.data?.occupied_tables ?? 0} />
-          <Metric label="Inventario bajo" value={dashboard.data?.low_inventory ?? 0} />
+          <Metric label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} tone="green" />
+          <Metric label="Pedidos activos" value={dashboard.data?.active_orders ?? 0} tone="red" />
+          <Metric label="Mesas ocupadas" value={dashboard.data?.occupied_tables ?? 0} tone="gold" />
+          <Metric label="Inventario bajo" value={dashboard.data?.low_inventory ?? 0} tone="blue" />
         </section>
 
         <section className="grid gap-4 lg:grid-cols-[1fr_1.3fr_1fr]">
@@ -270,9 +407,29 @@ function POS() {
   );
 }
 
-function Metric({ label, value }: { label: string; value: unknown }) {
+function DemoStrip() {
   return (
-    <div className="metric-card">
+    <section className="demo-strip">
+      <div>
+        <p className="eyebrow">Datos simulados</p>
+        <h2>{demoCompany.organization}</h2>
+        <p>{demoCompany.branch} · Turno de {demoCompany.manager} · Caja abierta</p>
+      </div>
+      <div className="demo-strip-art">
+        <TacoHeroArt compact />
+      </div>
+      <div className="demo-strip-stats">
+        <span><strong>42</strong> tickets</span>
+        <span><strong>$438</strong> promedio</span>
+        <span><strong>12 min</strong> cocina</span>
+      </div>
+    </section>
+  );
+}
+
+function Metric({ label, value, tone }: { label: string; value: unknown; tone: "green" | "red" | "gold" | "blue" }) {
+  return (
+    <div className={`metric-card metric-${tone}`}>
       <p className="metric-label">{label}</p>
       <p className="metric-value">{String(value)}</p>
     </div>
@@ -305,7 +462,7 @@ function Tables({ tables, headers }: { tables: any[]; headers: { token: string; 
         {tables.map((table) => <div className="table-tile p-3" key={table.id}>
           <div className="flex items-start justify-between gap-2">
             <p className="font-black">{table.name}</p>
-            <span className={table.status === "occupied" ? "status-pill danger" : table.status === "reserved" ? "status-pill warn" : "status-pill"}>{table.status}</span>
+            <span className={tableStatusClass(table.status)}>{tableStatusLabel(table.status)}</span>
           </div>
           <p className="mt-3 text-sm text-[var(--muted)]">{table.seats} lugares</p>
         </div>)}
@@ -378,8 +535,8 @@ function Orders({ orders, products, tables, headers }: { orders: any[]; products
       }}>
         <select className="field" name="type" defaultValue="table">
           <option value="table">Mesa</option>
-          <option value="takeaway">Llevar</option>
-          <option value="delivery">Delivery</option>
+          <option value="takeaway">Para llevar</option>
+          <option value="delivery">Entrega</option>
         </select>
         <select className="field" name="productId" required>
           <option value="">Producto</option>
@@ -397,7 +554,7 @@ function Orders({ orders, products, tables, headers }: { orders: any[]; products
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-xl font-black">${order.total}</p>
-              <p className="mt-1 text-sm text-[var(--muted)]">{order.type}</p>
+              <p className="mt-1 text-sm text-[var(--muted)]">{orderTypeLabel(order.type)}</p>
             </div>
             <select className="field" value={order.status} onChange={(event) => status.mutate({ id: order.id, next: event.target.value })}>
               <option value="sent_to_kitchen">En cocina</option>
@@ -437,7 +594,7 @@ function Payments({ orders, headers }: { orders: any[]; headers: { token: string
       }}>
         <select className="field" name="orderId" required>
           <option value="">Pedido</option>
-          {orders.map((order) => <option key={order.id} value={order.id}>${order.total} · {order.status}</option>)}
+          {orders.map((order) => <option key={order.id} value={order.id}>${order.total} · {orderStatusLabel(order.status)}</option>)}
         </select>
         <div className="grid grid-cols-[1fr_120px] gap-2">
           <input className="field" name="amount" type="number" min="0.01" step="0.01" placeholder="Monto" required />
@@ -486,4 +643,77 @@ function Inventory({ rows, headers }: { rows: any[]; headers: { token: string; o
       </div>
     </section>
   );
+}
+
+function BrandIcon() {
+  return (
+    <span className="brand-icon" aria-hidden="true">
+      <svg viewBox="0 0 64 64" role="img">
+        <path className="taco-shell" d="M9 39c3-17 13-27 24-27 12 0 21 10 24 27H9Z" />
+        <path className="taco-fill-red" d="M21 34c3-5 7-8 12-8 6 0 10 3 12 8H21Z" />
+        <path className="taco-fill-green" d="M16 36c4-8 9-12 17-12 8 0 13 4 16 12" />
+        <path className="taco-line" d="M12 39h40M20 34l4 5m9-8 1 8m10-6-5 6" />
+      </svg>
+    </span>
+  );
+}
+
+function TacoHeroArt({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={compact ? "taco-art taco-art-compact" : "taco-art"} aria-hidden="true">
+      <svg viewBox="0 0 420 260">
+        <path className="plate" d="M59 198c42 28 257 31 304 2 28-17 15-43-32-52-58-12-190-11-247 1-44 10-53 31-25 49Z" />
+        <path className="shell-large" d="M75 164c21-78 73-121 139-121 68 0 118 43 139 121H75Z" />
+        <path className="filling-red" d="M114 150c14-38 51-63 100-63 50 0 86 24 100 63H114Z" />
+        <path className="filling-green" d="M96 152c24-47 63-73 118-73 55 0 94 26 119 73" />
+        <path className="filling-cheese" d="M135 129h158" />
+        <path className="taco-detail" d="M121 164h188M156 124l17 40m43-58 4 58m55-43-31 43" />
+        <circle className="lime" cx="334" cy="84" r="22" />
+        <path className="lime-line" d="M334 62v44m-16-7 32-30m-38 14 44 3" />
+        <path className="pepper" d="M80 82c24 0 43 13 55 38-31 7-54-3-69-29" />
+        <circle className="tomato" cx="105" cy="118" r="10" />
+        <circle className="tomato" cx="310" cy="132" r="8" />
+      </svg>
+    </div>
+  );
+}
+
+function ThemeToggle({ compact = false }: { compact?: boolean }) {
+  const theme = useTheme((state) => state.theme);
+  const toggle = useTheme((state) => state.toggle);
+  const label = theme === "dark" ? "Modo claro" : "Modo oscuro";
+
+  return (
+    <button className={compact ? "btn icon-btn" : "btn theme-toggle"} type="button" onClick={toggle} title={label}>
+      {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+      {compact ? null : <span>{label}</span>}
+    </button>
+  );
+}
+
+function tableStatusLabel(status: string) {
+  if (status === "occupied") return "Ocupada";
+  if (status === "reserved") return "Reservada";
+  return "Libre";
+}
+
+function tableStatusClass(status: string) {
+  if (status === "occupied") return "status-pill danger";
+  if (status === "reserved") return "status-pill warn";
+  return "status-pill";
+}
+
+function orderTypeLabel(type: string) {
+  if (type === "takeaway") return "Para llevar";
+  if (type === "delivery") return "Entrega";
+  return "Mesa";
+}
+
+function orderStatusLabel(status: string) {
+  if (status === "sent_to_kitchen") return "En cocina";
+  if (status === "preparing") return "Preparando";
+  if (status === "ready") return "Listo";
+  if (status === "delivered") return "Entregado";
+  if (status === "cancelled") return "Cancelado";
+  return status;
 }
