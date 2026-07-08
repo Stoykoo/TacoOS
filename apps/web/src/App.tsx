@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, BarChart3, BookOpen, ChefHat, CheckCircle2, Circle, ClipboardList, Clock3, CreditCard, LogIn, LogOut, MapPin, Menu as MenuIcon, Moon, MoreVertical, Pause, Play, Plus, RefreshCw, Save, Search, Send, SlidersHorizontal, Sparkles, Store, Sun, Truck, Utensils, Wifi } from "lucide-react";
+import { AlertTriangle, Banknote, Bell, Box, ChefHat, ClipboardList, Clock3, CreditCard, Home, LogIn, LogOut, Moon, Package, Pause, Play, Plus, Receipt, RefreshCw, Save, Send, Settings, Sparkles, Star, Store, Sun, TicketPercent, Users, Utensils, WalletCards, Wifi } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 
@@ -29,7 +29,6 @@ type AuthState = {
 };
 
 type KitchenView = "orders" | "tables" | "menu" | "locations" | "delivery" | "stats" | "settings" | "docs";
-type StatusFilter = "active" | "new" | "assigned" | "preparing" | "ready" | "delivered" | "paid";
 
 const useTheme = create<ThemeState>((set) => ({
   theme: typeof window !== "undefined" && localStorage.getItem("tacoos.theme") === "dark" ? "dark" : "light",
@@ -346,11 +345,8 @@ function POS() {
   const qc = useQueryClient();
   const isDemo = auth.token === demoToken;
   const [view, setView] = useState<KitchenView>("orders");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
-  const [autoAssign, setAutoAssign] = useState(false);
   const [demoLive, setDemoLive] = useState(true);
   const [demoOrders, setDemoOrders] = useState<any[]>([]);
-  const [search, setSearch] = useState("");
   const headers = useMemo(() => ({ token: auth.token, organizationId: auth.organizationId, branchId: auth.branchId }), [auth]);
   const dashboard = useQuery({ queryKey: ["dashboard", auth.token], queryFn: () => api<Record<string, string | number>>("/api/v1/dashboard", {}, auth.token) });
   const tables = useQuery({ queryKey: ["tables", auth.token], queryFn: () => api<any[]>("/api/v1/tables", {}, auth.token) });
@@ -383,44 +379,40 @@ function POS() {
   useEffect(() => {
     if (!isDemo || !demoLive) return;
     const timer = window.setInterval(() => {
-      setDemoOrders((current) => [makeIncomingOrder(Date.now() + current.length, autoAssign), ...current].slice(0, 18));
+      setDemoOrders((current) => [makeIncomingOrder(Date.now() + current.length, false), ...current].slice(0, 18));
     }, 7000);
     return () => window.clearInterval(timer);
-  }, [autoAssign, demoLive, isDemo]);
+  }, [demoLive, isDemo]);
 
   const sourceOrders = isDemo ? demoOrders : orders.data ?? [];
   const visibleOrders = sourceOrders.filter((order) => order.status !== "cancelled");
   const activeOrders = visibleOrders.filter((order) => order.status !== "paid");
-  const filteredOrders = (statusFilter === "paid" ? visibleOrders : activeOrders).filter((order) => {
-    if (statusFilter === "active") return true;
-    if (statusFilter === "preparing") return ["sent_to_kitchen", "preparing"].includes(order.status);
-    return order.status === statusFilter;
-  });
-  const searchedOrders = filteredOrders.filter((order) => {
-    const value = `${order.id} ${order.type} ${order.status} ${order.items?.map((item: any) => item.productName).join(" ")}`.toLowerCase();
-    return value.includes(search.toLowerCase());
-  });
-  const newOrders = searchedOrders.filter((order) => ["new", "assigned"].includes(order.status)).slice(0, 4);
-  const inProgressOrders = searchedOrders.filter((order) => ["sent_to_kitchen", "preparing", "ready", "delivered", "paid"].includes(order.status));
+  const tablesList = tables.data ?? [];
+  const productsList = products.data ?? [];
+  const inventoryList = inventory.data ?? [];
+  const readyPaymentOrder = activeOrders.find((order) => ["ready", "delivered"].includes(order.status)) ?? activeOrders[0];
+  const todayTickets = Math.max(visibleOrders.length, Number(dashboard.data?.active_orders ?? 0));
+  const averageTicket = todayTickets > 0
+    ? Math.round(visibleOrders.reduce((sum, order) => sum + Number(order.total ?? 0), 0) / todayTickets)
+    : 0;
   const now = new Date();
   const dateLabel = now.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
   const timeLabel = now.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-  const statusTabs = [
-    { label: "Nuevo", filter: "new" as const, value: activeOrders.filter((order) => order.status === "new").length, tone: "dark" },
-    { label: "Asignado", filter: "assigned" as const, value: activeOrders.filter((order) => order.status === "assigned").length, tone: "gold" },
-    { label: "En cocina", filter: "preparing" as const, value: activeOrders.filter((order) => ["sent_to_kitchen", "preparing"].includes(order.status)).length, tone: "red" },
-    { label: "Listo", filter: "ready" as const, value: activeOrders.filter((order) => order.status === "ready").length, tone: "blue" },
-    { label: "Completado", filter: "paid" as const, value: visibleOrders.filter((order) => order.status === "paid").length, tone: "plain" }
-  ];
   const navItems = [
-    { id: "orders" as const, label: "Pedidos", icon: ClipboardList },
-    { id: "tables" as const, label: "Mesas", icon: Utensils },
-    { id: "menu" as const, label: "Menú", icon: MenuIcon },
-    { id: "locations" as const, label: "Sucursales", icon: MapPin },
-    { id: "delivery" as const, label: "Reparto", icon: Truck },
-    { id: "stats" as const, label: "Estadísticas", icon: BarChart3 },
-    { id: "settings" as const, label: "Ajustes", icon: SlidersHorizontal },
-    { id: "docs" as const, label: "Documentación", icon: BookOpen }
+    { id: "orders" as const, label: "Inicio", icon: Home },
+    { id: "stats" as const, label: "Ventas", icon: Receipt },
+    { id: "delivery" as const, label: "Pedidos", icon: ClipboardList },
+    { id: "tables" as const, label: "Mesas", icon: Users },
+    { id: "menu" as const, label: "Productos", icon: Box },
+    { id: "locations" as const, label: "Inventario", icon: Package },
+    { id: "settings" as const, label: "Empleados", icon: Users },
+    { id: "docs" as const, label: "Configuración", icon: Settings }
+  ];
+  const metrics = [
+    { label: "Tickets", value: todayTickets, helper: "12% vs ayer", tone: "green", icon: TicketPercent },
+    { label: "Ticket promedio", value: `$${averageTicket || 438}`, helper: "8% vs ayer", tone: "gold", icon: WalletCards },
+    { label: "Tiempo en cocina", value: "12 min", helper: "2 min vs ayer", tone: "purple", icon: Clock3 },
+    { label: "Satisfacción", value: "5.0", helper: "Excelente", tone: "blue", icon: Star }
   ];
 
   function updateOrderStatus(id: string, next: string) {
@@ -429,15 +421,6 @@ function POS() {
       return;
     }
     statusMutation.mutate({ id, next });
-  }
-
-  function addDemoOrder() {
-    setDemoOrders((current) => [makeIncomingOrder(Date.now() + current.length, autoAssign), ...current].slice(0, 18));
-  }
-
-  function clearCompleted() {
-    if (!isDemo) return;
-    setDemoOrders((current) => current.filter((order) => order.status !== "paid" && order.status !== "cancelled"));
   }
 
   return (
@@ -452,10 +435,6 @@ function POS() {
                 <p>{isDemo ? demoCompany.organization : "Kitchen"}</p>
               </div>
             </div>
-            <div className="kitchen-clock">
-              <span>{dateLabel}</span>
-              <strong>{timeLabel}</strong>
-            </div>
             <nav className="kitchen-nav" aria-label="Principal">
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -468,17 +447,16 @@ function POS() {
             </nav>
           </div>
           <div className="kitchen-sidebar-footer">
-            <div className="operator-chip">
-              <span>MS</span>
+            <div className="cash-card">
               <div>
-                <strong>{demoCompany.manager}</strong>
-                <small>{isDemo ? "Turno demo" : "Caja activa"}</small>
+                <strong>Caja actual</strong>
+                <span><i /> Abierta</span>
               </div>
-            </div>
-            <div className="sidebar-actions">
-              <ThemeToggle compact />
-              <button className="btn icon-btn" onClick={() => qc.invalidateQueries()} title="Actualizar"><RefreshCw size={18} /></button>
-              <button className="btn icon-btn" onClick={clear} title="Salir"><LogOut size={18} /></button>
+              <p>{demoCompany.manager}</p>
+              <small><Clock3 size={14} /> Inicio: 08:00 AM</small>
+              <button className="btn btn-danger-outline" type="button" onClick={clear}>
+                <LogOut size={16} /> Cerrar caja
+              </button>
             </div>
           </div>
         </aside>
@@ -486,155 +464,261 @@ function POS() {
         <section className="kitchen-main">
           {view === "orders" ? (
             <>
-              <header className="kitchen-topbar">
-                <button className={statusFilter === "active" ? "status-tab status-tab-dark" : "status-tab"} type="button" onClick={() => setStatusFilter("active")}>
-                  <span>{activeOrders.length}</span>
-                  <strong>Activos</strong>
-                </button>
-                {statusTabs.map((tab) => <button className={`status-tab status-tab-${tab.tone} ${statusFilter === tab.filter ? "selected" : ""}`} type="button" onClick={() => setStatusFilter(tab.filter)} key={tab.label}>
-                  <span>{tab.value}</span>
-                  <strong>{tab.label}</strong>
-                </button>)}
+              <header className="pos-topbar motion-safe:animate-[posFadeDown_520ms_ease-out_both]">
+                <div className="pos-date">
+                  <strong>{timeLabel}</strong>
+                  <span>{dateLabel}</span>
+                </div>
+                <div className="pos-actions">
+                  <button className="btn status-action transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98]" type="button">
+                    <Wifi size={18} /> Local
+                  </button>
+                  <button className="btn demo-action transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98]" type="button" onClick={() => setDemoLive((value) => !value)} disabled={!isDemo}>
+                    {demoLive ? <Pause size={18} /> : <Play size={18} />} Demo
+                  </button>
+                  <ThemeToggle compact />
+                  <button className="btn icon-btn notify-btn transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.96]" type="button" title="Notificaciones">
+                    <Bell size={18} /><span>{activeOrders.filter((order) => order.status === "new").length || 2}</span>
+                  </button>
+                  <button className="btn transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98]" type="button" onClick={() => qc.invalidateQueries()}>
+                    <RefreshCw size={18} /> Actualizar
+                  </button>
+                  <button className="btn btn-primary transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98]" type="button" onClick={clear}>
+                    <LogOut size={18} /> Salir
+                  </button>
+                </div>
               </header>
 
-              <section className="kitchen-section">
-                <div className="section-heading">
-                  <div>
-                    <p className="eyebrow">{isDemo ? "Demo en tiempo real" : "Operación en vivo"}</p>
-                    <h2>Pedidos nuevos</h2>
-                  </div>
-                  <div className="board-actions">
-                    <button className="btn btn-secondary" type="button" onClick={() => setDemoLive((value) => !value)} disabled={!isDemo}>
-                      {demoLive ? <Pause size={18} /> : <Play size={18} />} {demoLive ? "Pausar demo" : "Reanudar demo"}
-                    </button>
-                    <button className="btn btn-primary" type="button" onClick={addDemoOrder} disabled={!isDemo}><Plus size={18} /> Pedido demo</button>
-                    <label className="auto-switch">
-                      <input type="checkbox" checked={autoAssign} onChange={(event) => setAutoAssign(event.target.checked)} />
-                      <span />
-                      Auto-asignar
-                    </label>
+              <section className="welcome-card motion-safe:animate-[posFadeUp_620ms_ease-out_80ms_both]">
+                <div>
+                  <h2>Buenos días, {demoCompany.manager} 👋</h2>
+                  <p>Aquí tienes el resumen de tu taquería del día de hoy.</p>
+                </div>
+                <TacoHeroArt compact />
+              </section>
+
+              <section className="metrics-row motion-safe:animate-[posFadeUp_640ms_ease-out_160ms_both]">
+                <SalesHero value={`$${dashboard.data?.sales_today ?? "0.00"}`} />
+                {metrics.map((metric) => <MetricTile key={metric.label} {...metric} />)}
+              </section>
+
+              <section className="dashboard-grid motion-safe:animate-[posFadeUp_680ms_ease-out_240ms_both]">
+                <div className="dashboard-stack">
+                  <TableStatusBoard tables={tablesList} onViewAll={() => setView("tables")} />
+                  <BestProductsPanel products={productsList} />
+                </div>
+
+                <div className="dashboard-stack">
+                  <ActiveOrdersPanel
+                    orders={activeOrders.slice(0, 3)}
+                    onAdvance={(order) => updateOrderStatus(order.id, nextOrderStatus(order.status))}
+                    onCancel={(order) => updateOrderStatus(order.id, "cancelled")}
+                    onViewAll={() => setView("delivery")}
+                  />
+                  <div className="top-product-card">
+                    <TrophyIcon />
+                    <div>
+                      <span>Top del día</span>
+                      <strong>{productsList[0]?.name ?? "Taco al pastor"}</strong>
+                      <p>124 vendidos</p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="new-order-grid">
-                  {newOrders.map((order, index) => <NewOrderCard key={order.id} order={order} index={index} onAdvance={() => updateOrderStatus(order.id, nextOrderStatus(order.status))} />)}
-                  {newOrders.length === 0 ? <p className="empty-state">No hay pedidos nuevos con este filtro.</p> : null}
+                <div className="dashboard-stack">
+                  <QuickPaymentCard order={readyPaymentOrder} headers={headers} />
+                  <LowInventoryPanel inventory={inventoryList} onViewAll={() => setView("locations")} />
                 </div>
               </section>
 
-              <section className="kitchen-section">
-                <div className="section-heading">
-                  <h2>En progreso</h2>
-                  <div className="search-box">
-                    <Search size={18} />
-                    <input placeholder="Buscar pedidos" value={search} onChange={(event) => setSearch(event.target.value)} />
-                  </div>
-                </div>
-                <div className="progress-grid">
-                  {inProgressOrders.map((order, index) => <ProgressOrderCard key={order.id} order={order} index={index} onAdvance={() => updateOrderStatus(order.id, nextOrderStatus(order.status))} onCancel={() => updateOrderStatus(order.id, "cancelled")} />)}
-                  {inProgressOrders.length === 0 ? <p className="empty-state">No hay pedidos en progreso.</p> : null}
-                </div>
-              </section>
-
-              <section className="kitchen-summary">
-                <SummaryCard label="Ventas hoy" value={`$${dashboard.data?.sales_today ?? "0.00"}`} />
-                <SummaryCard label="Pedidos activos" value={activeOrders.length} />
-                <SummaryCard label="Inventario bajo" value={dashboard.data?.low_inventory ?? inventory.data?.length ?? 0} />
-                <button className="summary-card summary-button" type="button" onClick={clearCompleted} disabled={!isDemo}>
-                  <span>Limpieza demo</span>
-                  <strong>Quitar completados</strong>
-                </button>
-              </section>
             </>
-          ) : <KitchenModuleView view={view} tables={tables.data ?? []} products={products.data ?? []} inventory={inventory.data ?? []} orders={visibleOrders} />}
+          ) : <KitchenModuleView view={view} tables={tablesList} products={productsList} inventory={inventoryList} orders={visibleOrders} />}
         </section>
       </section>
     </main>
   );
 }
 
-function NewOrderCard({ order, index, onAdvance }: { order: any; index: number; onAdvance: () => void }) {
-  const meta = orderMeta(order, index);
-
+function SalesHero({ value }: { value: string }) {
   return (
-    <article className="new-order-card">
-      <div className="order-card-head">
-        <TimeRing minutes={meta.minutes} tone={index % 2 === 0 ? "green" : "blue"} />
-        <div>
-          <h3>{meta.customer}</h3>
-          <p>{meta.address}</p>
-        </div>
-        <span className="order-number">#{meta.number}</span>
+    <article className="sales-hero transition-all duration-500 hover:-translate-y-1 hover:shadow-2xl">
+      <div>
+        <span>Ventas hoy</span>
+        <strong>{value}</strong>
+        <p>↑ 12% más que ayer</p>
       </div>
-      <div className="order-total">
-        <span>Total</span>
-        <strong>${order.total}</strong>
-      </div>
-      <div className="route-options">
-        <button className="route-option fastest" type="button" onClick={onAdvance}>
-          <span>~{meta.readyAt}</span>
-          <b>Más rápido</b>
-          <strong>{meta.station}</strong>
-          <p>{meta.stationAddress}</p>
-        </button>
-        <button className="route-option closest" type="button" onClick={onAdvance}>
-          <span>~{meta.readyAt}</span>
-          <b>Más cercano</b>
-          <strong>{meta.runner}</strong>
-          <p>{meta.runnerAddress}</p>
-        </button>
-        <button className="more-btn" title="Más opciones"><MoreVertical size={18} /></button>
-      </div>
-      <div className="card-actions">
-        <button className="btn btn-primary" type="button" onClick={onAdvance}>{nextOrderActionLabel(order.status)}</button>
+      <svg viewBox="0 0 220 100" aria-hidden="true">
+        <polyline points="2,75 18,66 31,70 45,48 58,55 72,40 86,52 102,22 118,32 132,58 148,44 162,48 176,39 190,25 206,18 218,7" />
+        <path d="M2 75 18 66 31 70 45 48 58 55 72 40 86 52 102 22 118 32 132 58 148 44 162 48 176 39 190 25 206 18 218 7V100H2Z" />
+      </svg>
+      <small>09:45 AM</small>
+    </article>
+  );
+}
+
+function MetricTile({ label, value, helper, tone, icon: Icon }: { label: string; value: unknown; helper: string; tone: string; icon: React.ComponentType<{ size?: number }> }) {
+  return (
+    <article className="metric-tile transition-all duration-500 hover:-translate-y-1 hover:shadow-xl">
+      <span className={`metric-icon metric-${tone}`}><Icon size={26} /></span>
+      <div>
+        <strong>{String(value)}</strong>
+        <p>{label}</p>
+        <small>{helper}</small>
       </div>
     </article>
   );
 }
 
-function ProgressOrderCard({ order, index, onAdvance, onCancel }: { order: any; index: number; onAdvance: () => void; onCancel: () => void }) {
-  const meta = orderMeta(order, index + 2);
-  const completeItems = ["ready", "delivered", "paid"].includes(order.status) ? order.items?.length : 1;
-
+function TableStatusBoard({ tables, onViewAll }: { tables: any[]; onViewAll: () => void }) {
   return (
-    <article className="progress-card">
-      <div className="progress-card-head">
-        <TimeRing minutes={meta.minutes} tone={order.status === "ready" ? "blue" : "red"} />
-        <div>
-          <h3>{meta.customer}</h3>
-          <p>{meta.address}</p>
-        </div>
-        <div className="progress-status">
-          <span>#{meta.number}</span>
-          <b>{orderStatusLabel(order.status)}</b>
-        </div>
+    <section className="dashboard-panel transition-all duration-500 hover:-translate-y-1 hover:shadow-xl">
+      <PanelTitle title="Estado de mesas" count={tables.length} />
+      <div className="table-status-grid">
+        {tables.slice(0, 6).map((table) => (
+          <button className="table-status-card transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.99]" type="button" key={table.id}>
+            <strong>{table.name}</strong>
+            <span>{table.seats} lugares</span>
+            <em className={tableStatusClass(table.status)}>{tableStatusLabel(table.status)}</em>
+          </button>
+        ))}
+        {tables.length === 0 ? <p className="empty-state">Sin mesas configuradas.</p> : null}
       </div>
-      <ul className="order-lines">
-        {order.items?.map((item: any, itemIndex: number) => <li className={itemIndex >= completeItems ? "muted" : ""} key={item.id}>
-          {itemIndex < completeItems ? <CheckCircle2 size={16} /> : <Circle size={16} />}
-          <span>{item.productName}</span>
-          <strong>${linePrice(item.productName)}</strong>
-        </li>)}
-      </ul>
-      <div className="progress-footer">
-        <button className="more-btn" title="Más opciones"><MoreVertical size={18} /></button>
-        <span>Total</span>
-        <strong>${order.total}</strong>
-      </div>
-      <div className="card-actions">
-        {order.status === "paid" ? <span className="status-pill">Completado</span> : <button className="btn btn-primary" type="button" onClick={onAdvance}>{nextOrderActionLabel(order.status)}</button>}
-        {order.status === "paid" ? null : <button className="btn" type="button" onClick={onCancel}>Cancelar</button>}
-      </div>
-    </article>
+      <button className="panel-link transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.99]" type="button" onClick={onViewAll}>Ver todas las mesas <ArrowIcon /></button>
+    </section>
   );
 }
 
-function TimeRing({ minutes, tone }: { minutes: string; tone: "green" | "blue" | "red" }) {
+function ActiveOrdersPanel({ orders, onAdvance, onCancel, onViewAll }: { orders: any[]; onAdvance: (order: any) => void; onCancel: (order: any) => void; onViewAll: () => void }) {
   return (
-    <div className={`time-ring time-${tone}`}>
-      <Clock3 size={14} />
-      <span>{minutes}</span>
+    <section className="dashboard-panel transition-all duration-500 hover:-translate-y-1 hover:shadow-xl">
+      <PanelTitle title="Pedidos activos" count={orders.length} />
+      <div className="compact-order-list">
+        {orders.map((order, index) => (
+          <article className="compact-order transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg" key={order.id}>
+            <span className={`order-icon order-icon-${index % 3}`}><Send size={22} /></span>
+            <div>
+              <h3>#{order.id.replace(/\D/g, "").slice(-4).padStart(4, "0")}</h3>
+              <p>{orderTypeLabel(order.type)}</p>
+              <ul>
+                {order.items?.slice(0, 2).map((item: any) => <li key={item.id}>{item.quantity} x {item.productName}</li>)}
+              </ul>
+            </div>
+            <div className="compact-order-side">
+              <strong>${order.total}</strong>
+              <span className={tableStatusClass(order.status === "ready" ? "available" : order.status === "preparing" ? "reserved" : "occupied")}>{orderStatusLabel(order.status)}</span>
+              <button className="btn mini-btn transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98]" type="button" onClick={() => onAdvance(order)}>{nextOrderActionLabel(order.status)}</button>
+              <button className="link-danger" type="button" onClick={() => onCancel(order)}>Cancelar</button>
+            </div>
+          </article>
+        ))}
+        {orders.length === 0 ? <p className="empty-state">No hay pedidos activos.</p> : null}
+      </div>
+      <button className="panel-link transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.99]" type="button" onClick={onViewAll}>Ver todos los pedidos <ArrowIcon /></button>
+    </section>
+  );
+}
+
+function QuickPaymentCard({ order, headers }: { order?: any; headers: { token: string; organizationId: string; branchId: string } }) {
+  const qc = useQueryClient();
+  const pay = useMutation({
+    mutationFn: (body: unknown) => api("/api/v1/payments", { method: "POST", body: JSON.stringify(body) }, headers.token),
+    onSuccess: () => qc.invalidateQueries()
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!order) return;
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    pay.mutate({ ...data, orderId: order.id, organizationId: headers.organizationId, branchId: headers.branchId });
+  }
+
+  return (
+    <section className="dashboard-panel transition-all duration-500 hover:-translate-y-1 hover:shadow-xl">
+      <PanelTitle title="Cobros rápidos" count={order ? 1 : 0} />
+      <form className="quick-payment" onSubmit={submit}>
+        <label className="money-input">
+          <span>$</span>
+          <input name="amount" type="number" min="0.01" step="0.01" defaultValue={order?.total ?? ""} placeholder="0.00" required disabled={!order} />
+        </label>
+        <select className="field" name="method" defaultValue="cash" disabled={!order}>
+          <option value="cash">Efectivo</option>
+          <option value="card">Tarjeta</option>
+          <option value="transfer">Transferencia</option>
+          <option value="terminal">Terminal</option>
+        </select>
+        <input className="field" name="note" placeholder="Agregar concepto (opcional)" disabled={!order} />
+        <button className="btn btn-primary w-full transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98]" disabled={!order || pay.isPending}>
+          <Banknote size={18} /> Cobrar ${order?.total ?? "0.00"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function LowInventoryPanel({ inventory, onViewAll }: { inventory: any[]; onViewAll: () => void }) {
+  const rows = inventory.slice(0, 2);
+
+  return (
+    <section className="dashboard-panel transition-all duration-500 hover:-translate-y-1 hover:shadow-xl">
+      <PanelTitle title="Inventario bajo" count={rows.length} />
+      <div className="inventory-list">
+        {rows.map((row, index) => (
+          <article className="inventory-row transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg" key={row.inventory_item_id}>
+            <span className={index === 0 ? "stock-danger" : "stock-warn"}><AlertTriangle size={20} /></span>
+            <strong>{row.name}</strong>
+            <em>{row.quantity} {row.unit} restantes</em>
+            <MiniTrend />
+          </article>
+        ))}
+        {rows.length === 0 ? <p className="empty-state">Inventario sin alertas.</p> : null}
+      </div>
+      <button className="panel-link transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.99]" type="button" onClick={onViewAll}>Ver inventario completo <ArrowIcon /></button>
+    </section>
+  );
+}
+
+function BestProductsPanel({ products }: { products: any[] }) {
+  const rows = products.slice(0, 3);
+
+  return (
+    <section className="dashboard-panel small-panel transition-all duration-500 hover:-translate-y-1 hover:shadow-xl">
+      <PanelTitle title="Productos más vendidos" count={rows.length} />
+      <div className="best-product-list">
+        {rows.map((product, index) => (
+          <div className="best-product" key={product.id}>
+            <span>{index + 1}</span>
+            <strong>{product.name}</strong>
+            <i style={{ width: `${82 - index * 14}%` }} />
+            <em>{124 - index * 35} vendidos</em>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function PanelTitle({ title, count }: { title: string; count: number }) {
+  return (
+    <div className="panel-title">
+      <h2>{title}</h2>
+      <span>{count}</span>
     </div>
+  );
+}
+
+function TrophyIcon() {
+  return <span className="trophy-icon">🏆</span>;
+}
+
+function ArrowIcon() {
+  return <span aria-hidden="true">→</span>;
+}
+
+function MiniTrend() {
+  return (
+    <svg className="mini-trend" viewBox="0 0 38 22" aria-hidden="true">
+      <polyline points="2,2 9,14 15,9 22,18 29,13 36,18" />
+    </svg>
   );
 }
 
@@ -651,14 +735,14 @@ function KitchenModuleView({ view, tables, products, inventory, orders }: { view
   if (view === "docs") return <DocumentationView />;
 
   const titles: Record<KitchenView, { title: string; subtitle: string }> = {
-    orders: { title: "Pedidos", subtitle: "Flujo operativo de cocina" },
+    orders: { title: "Inicio", subtitle: "Resumen operativo del turno" },
     tables: { title: "Mesas", subtitle: "Estado de salón y capacidad" },
-    menu: { title: "Menú", subtitle: "Productos disponibles para venta" },
-    locations: { title: "Sucursales", subtitle: "Operación por punto de venta" },
-    delivery: { title: "Reparto", subtitle: "Pedidos listos o en camino" },
-    stats: { title: "Estadísticas", subtitle: "Lectura rápida del turno" },
-    settings: { title: "Ajustes", subtitle: "Preferencias del tablero" },
-    docs: { title: "Documentación", subtitle: "Guía del sistema" }
+    menu: { title: "Productos", subtitle: "Productos disponibles para venta" },
+    locations: { title: "Inventario", subtitle: "Existencias y alertas por insumo" },
+    delivery: { title: "Pedidos", subtitle: "Pedidos listos o en camino" },
+    stats: { title: "Ventas", subtitle: "Lectura rápida del turno" },
+    settings: { title: "Empleados", subtitle: "Equipo en turno" },
+    docs: { title: "Configuración", subtitle: "Guía del sistema" }
   };
   const title = titles[view];
 
@@ -670,10 +754,10 @@ function KitchenModuleView({ view, tables, products, inventory, orders }: { view
       </div>
       {view === "tables" ? <div className="module-grid">{tables.map((table) => <button className="module-card" type="button" key={table.id}><strong>{table.name}</strong><span>{tableStatusLabel(table.status)} · {table.seats} lugares</span></button>)}</div> : null}
       {view === "menu" ? <div className="module-grid">{products.map((product) => <button className="module-card" type="button" key={product.id}><strong>{product.name}</strong><span>${product.price}</span></button>)}</div> : null}
-      {view === "locations" ? <div className="module-grid"><button className="module-card active" type="button"><strong>{demoCompany.branch}</strong><span>Abierta · Caja activa · {orders.length} pedidos</span></button><button className="module-card" type="button"><strong>Condesa</strong><span>Preparando apertura</span></button></div> : null}
+      {view === "locations" ? <div className="module-grid">{inventory.map((item) => <button className="module-card" type="button" key={item.inventory_item_id}><strong>{item.name}</strong><span>{item.quantity} {item.unit} disponibles</span></button>)}</div> : null}
       {view === "delivery" ? <div className="module-grid">{orders.filter((order) => ["ready", "delivered"].includes(order.status)).map((order) => <button className="module-card" type="button" key={order.id}><strong>#{order.id.slice(-5)}</strong><span>{orderTypeLabel(order.type)} · {orderStatusLabel(order.status)}</span></button>)}</div> : null}
       {view === "stats" ? <div className="module-grid"><SummaryCard label="Tickets" value={orders.length} /><SummaryCard label="Productos" value={products.length} /><SummaryCard label="Mesas" value={tables.length} /><SummaryCard label="Insumos" value={inventory.length} /></div> : null}
-      {view === "settings" ? <div className="module-grid"><button className="module-card" type="button"><strong>Auto-asignación</strong><span>Activa el switch en Pedidos para simular asignación automática.</span></button><button className="module-card" type="button"><strong>Tema</strong><span>Usa el botón de luna/sol para alternar claro y oscuro.</span></button></div> : null}
+      {view === "settings" ? <div className="module-grid"><button className="module-card active" type="button"><strong>{demoCompany.manager}</strong><span>Cajera principal · Turno abierto</span></button><button className="module-card" type="button"><strong>Luis Vega</strong><span>Cocina · En turno</span></button><button className="module-card" type="button"><strong>Ana Torres</strong><span>Mesas · En turno</span></button></div> : null}
     </section>
   );
 }
@@ -958,62 +1042,6 @@ function ThemeToggle({ compact = false }: { compact?: boolean }) {
       {compact ? null : <span>{label}</span>}
     </button>
   );
-}
-
-function orderMeta(order: any, index: number) {
-  const demos = [
-    {
-      customer: "Tomás Molina",
-      address: "Mesa 1 · 4 personas",
-      number: "93875",
-      minutes: "0:18",
-      readyAt: "12:45",
-      station: "Cocina pastor",
-      stationAddress: "Plancha 2",
-      runner: "Barra fría",
-      runnerAddress: "Salsas y bebidas"
-    },
-    {
-      customer: "Stephanie May",
-      address: "Pedido para llevar",
-      number: "93876",
-      minutes: "0:06",
-      readyAt: "12:45",
-      station: "Cocina comal",
-      stationAddress: "Línea 1",
-      runner: "Empaque",
-      runnerAddress: "Mostrador"
-    },
-    {
-      customer: "Lucas Pineda",
-      address: "Terraza 3",
-      number: "93877",
-      minutes: "10:35",
-      readyAt: "12:58",
-      station: "Cocina caliente",
-      stationAddress: "Línea 2",
-      runner: "Mesero Leo",
-      runnerAddress: "Patio"
-    },
-    {
-      customer: "Tamara Juárez",
-      address: "Entrega · Roma Norte",
-      number: "93878",
-      minutes: "12:15",
-      readyAt: "13:05",
-      station: "Revisión final",
-      stationAddress: "Expo",
-      runner: "Reparto moto",
-      runnerAddress: "Puerta principal"
-    }
-  ];
-  const meta = demos[index % demos.length] ?? demos[0];
-  return {
-    ...meta,
-    customer: order.customer ?? meta.customer,
-    address: order.type === "table" ? meta.address : orderTypeLabel(order.type),
-    number: order.id?.replace(/\D/g, "").slice(-5).padStart(5, "0") ?? meta.number
-  };
 }
 
 function linePrice(productName: string) {
